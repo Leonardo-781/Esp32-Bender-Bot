@@ -89,7 +89,7 @@ Cabeça animatrônica interativa do **Bender Bending Rodríguez** (*Futurama*) i
 
 ## 🧪 PCB Caseira (Face Simples — Fenolite & Percloreto de Ferro)
 
-Placa **100% face simples (1 camada de cobre)** e **zero jumpers**, desenhada em formato **redondo `Ø 82 mm`** para encaixar direto dentro da cabeça oca do Bender (`~90 mm` interno), com a porta USB-C voltada para o recorte traseiro e os conectores dos 2 displays voltados para a frente.
+Placa **100% face simples (1 camada de cobre)** desenhada em formato **redondo `Ø 82 mm`** para encaixar direto dentro da cabeça oca do Bender (`~90 mm` interno), com a porta USB-C voltada para o recorte traseiro e os conectores dos 2 displays na **ordem exata dos módulos GC9A01 (`GND, VCC, SCL, SDA, RES, DC, CS, BLK`)** — permitindo ligar cada tela com um **cabo flat DuPont de 8 vias reto, sem cruzar nenhum fio!**
 
 <p align="center">
   <img src="pcb/Bender_PCB_Assembly_Guide.png" alt="Guia de Montagem da PCB Caseira ESP32 Bender Bot (Ø 82 mm)" width="460" />
@@ -103,8 +103,10 @@ Placa **100% face simples (1 camada de cobre)** e **zero jumpers**, desenhada em
 
 ### Especificações amigáveis para confecção em casa
 - **Dimensão:** disco `Ø 82 mm` com 4 furos de fixação **M3 (`Ø 3,2 mm`)**
-- **Regras de corrosão:** trilhas grossas (`0,95 mm` sinais / `1,40 mm` energia `3V3`/`5V`/falante), ilhas largas (`1,95–2,50 mm`) com furos-guia centrais (`0,9 mm`), folga mínima verificada por DRC de **`0,59 mm`** (`0,75 mm` para o plano `GND`) e **plano de terra (`GND`) preenchido** (economiza ~70% de percloreto de ferro e blinda o barramento SPI de 40 MHz)
-- **Componentes na placa:** ESP32 DevKit v1 (30 pinos USB-C, espaçamento `25,4 mm`), conectores `J1` (Olho Esq `D5`) e `J2` (Olho Dir `D4`), `J3` (TTP223 em `GPIO 32`), soquete **DFPlayer Mini** + `R1` (`1 kΩ`), `J4` (Falante passo `5,08 mm`), `C1` (`100 µF` eletrolítico `5V`) e `C2` (`100 nF` cerâmico `3V3`)
+- **Regras de corrosão:** trilhas grossas (`0,95 mm` sinais / `1,40 mm` energia `3V3`/`5V`/falante), ilhas largas (`1,95–2,50 mm`) com furos-guia centrais (`0,9 mm`), folga mínima verificada por DRC de **`0,59 mm`** (`0,75 mm` para o plano `GND`) e **plano de terra (`GND`) preenchido** (todos os 9 pads `GND` na mesma malha contínua — economiza ~70% de percloreto de ferro e blinda o barramento SPI de 40 MHz)
+- **Pinagem direta das telas (`J1` Olho Esq `D5` e `J2` Olho Dir `D4`):** ordem física exata **`BLK, CS, DC, RES, SDA, SCL, VCC, GND`** (cabo flat reto saindo da traseira do GC9A01 sem cruzar fios!)
+- **Apenas 1 jumper reto `JP1 (BLK)` (`7,62 mm`):** um pedacinho de terminal cortado do resistor `R1` (ou um resistor de `47–100 Ω` opcional) ligando `3V3 → BLK` (backlight); **todas as outras trilhas (`VCC`, `GND`, SPI, `TTP223`, `DFPlayer`, `5V`, falante) têm zero jumpers!**
+- **Componentes na placa:** ESP32 DevKit v1 (30 pinos USB-C, espaçamento `25,4 mm`), `J1`/`J2` (2× GC9A01), `J3` (TTP223 em `GPIO 32`), soquete **DFPlayer Mini** + `R1` (`1 kΩ`), `J4` (Falante passo `5,08 mm`), `C1` (`100 µF` eletrolítico `5V`), `C2` (`100 nF` cerâmico `3V3`) e `JP1` (`BLK`)
 - **Dica de impressão:** imprimir o PDF sempre em **100% / Tamanho Real** (nunca *"Ajustar à página"*), conferir se a régua mede exatamente **`100 mm`** e posicionar o ESP32 físico sobre o guia 1:1 antes de passar o ferro!
 
 ---
