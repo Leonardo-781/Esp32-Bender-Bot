@@ -33,9 +33,10 @@ Cabeça animatrônica interativa do **Bender Bending Rodríguez** (*Futurama*) i
   - Movimentos sacádicos com física de mola (*spring-damped*) e micro-oscilação
   - Piscada assimétrica natural (fecha rápido ~55 ms, abre suave ~130 ms) + piscada dupla ocasional
   - Olhos independentes (convergência sutil e expressões assimétricas)
-- **⚡ Sensor Touch TTP223 (`GPIO 32`):**
+- **⚡ Sensor Touch TTP223 (`GPIO 32` — Interrupção de Hardware):**
   - **Toque rápido:** avança para a próxima expressão (cicla todas as 11 animações sem precisar do celular!)
-  - **Segurar (~0,7s):** dispara estática elétrica + raio nos olhos e entra em modo **Bravo**
+  - **Segurar (~0,85s):** dispara estática elétrica + raio nos olhos e entra em modo **Bravo**
+  - Leitura via interrupção de hardware (`IRAM_ATTR`), nunca perde toques rápidos mesmo durante requisições Wi-Fi
   - Configurável pelo painel web (ação do toque e polaridade ativo-HIGH / ativo-LOW)
 - **📱 Painel Web Mobile 100% Offline:**
   - Sobe ponto de acesso próprio **`Bender-WiFi`** (senha `bender123`, IP `http://192.168.4.1` + `http://bender.local` + Portal Cativo)
