@@ -1,9 +1,17 @@
 # 🤖 ESP32 Bender Bot
 
-Cabeça animatrônica interativa do **Bender Bending Rodríguez** (*Futurama*) impressa em 3D e controlada por um **ESP32 DevKit v1**, com **dois displays redondos TFT 1.28" GC9A01 (240×240)** para olhos animados em tempo real, **painel web Wi-Fi**, **antena sensível ao toque** e suporte preparado para **áudio/falas**.
+<p align="center">
+  <a href="https://leonardo-781.github.io/Esp32-Bender-Bot/" title="Clique para abrir o Simulador Interativo">
+    <img src="docs/bender_eyes_demo.gif" alt="ESP32 Bender Bot — Animação dos Olhos 2x GC9A01" width="520" />
+  </a>
+</p>
 
-> 🎮 **[Abrir Simulador Interativo dos Olhos (Web / GitHub Pages)](https://leonardo-781.github.io/Esp32-Bender-Bot/)**  
-> *(Também pode ser aberto localmente abrindo [`docs/index.html`](docs/index.html) direto no navegador — sem precisar de servidor nem internet!)*
+<p align="center">
+  <b>Clique nos olhos acima para testar o <a href="https://leonardo-781.github.io/Esp32-Bender-Bot/">Simulador Interativo ao vivo (GitHub Pages)</a></b><br />
+  <sub>(Ou abra <a href="docs/index.html"><code>docs/index.html</code></a> localmente direto no navegador)</sub>
+</p>
+
+Cabeça animatrônica interativa do **Bender Bending Rodríguez** (*Futurama*) impressa em 3D e controlada por um **ESP32 DevKit v1**, com **dois displays redondos TFT 1.28" GC9A01 (240×240)** para olhos animados em tempo real, **painel web Wi-Fi**, **antena sensível ao toque** e suporte preparado para **áudio/falas**.
 
 ---
 
@@ -132,7 +140,8 @@ Esp32-Bender-Bot/
 │   ├── eye_renderer.h    # Motor gráfico 240x240 em faixas (SPI nativo + GC9A01 + LUT polar + Fogo + EQ)
 │   └── web_ui.h          # Painel de controle web mobile embarcado em PROGMEM
 ├── docs/
-│   └── index.html        # Simulador interativo dos olhos (pronto para GitHub Pages)
+│   ├── index.html            # Simulador interativo dos olhos (pronto para GitHub Pages)
+│   └── bender_eyes_demo.gif  # Animação dos olhos exibida no topo do README
 ├── .gitignore
 └── README.md
 ```
