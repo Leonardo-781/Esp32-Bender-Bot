@@ -68,13 +68,53 @@ void saveTouchSettings() {
 }
 
 // =========================================================================
-// TTP223 DIGITAL TOUCH SENSOR (GPIO 32)
-// Quick Tap (< 700ms) -> Next Mood | Long Hold (>= 700ms) -> Electric Shock!
+// TTP223 DIGITAL TOUCH SENSOR (GPIO 32) - HARDWARE INTERRUPT (NEVER MISSES A TAP!)
+// Quick Tap (< 850ms) -> Next Mood | Long Hold (>= 850ms) -> Electric Shock!
 // =========================================================================
+static volatile bool     gIsrActiveLow   = false;
+static volatile bool     gIsrPressed     = false;
+static volatile bool     gIsrLongHandled = false;
+static volatile uint32_t gIsrPressMs     = 0;
+static volatile uint32_t gIsrLastEdgeMs  = 0;
+static volatile uint8_t  gIsrTapQueue    = 0;
+static volatile uint8_t  gIsrPressQueue  = 0;
+
+void IRAM_ATTR ttp223ISR() {
+  uint32_t now = (uint32_t)(esp_timer_get_time() / 1000ULL);
+  if (now - gIsrLastEdgeMs < 18) return; // fast hardware glitch filter
+  gIsrLastEdgeMs = now;
+
+  bool rawHigh = (digitalRead(PIN_ANTENNA_TOUCH) == HIGH);
+  bool pressed = gIsrActiveLow ? !rawHigh : rawHigh;
+
+  if (pressed && !gIsrPressed) {
+    gIsrPressed     = true;
+    gIsrPressMs     = now;
+    gIsrLongHandled = false;
+    if (gIsrPressQueue < 8) gIsrPressQueue++;
+  } else if (!pressed && gIsrPressed) {
+    gIsrPressed = false;
+    uint32_t held = now - gIsrPressMs;
+    if (!gIsrLongHandled && held >= 15 && held < TOUCH_LONG_PRESS_MS) {
+      if (gIsrTapQueue < 8) gIsrTapQueue++;
+    }
+  }
+}
+
 void setupTouchSensor() {
+  detachInterrupt(digitalPinToInterrupt(PIN_ANTENNA_TOUCH));
+  gIsrActiveLow = gState.touchActiveLow;
   pinMode(PIN_ANTENNA_TOUCH, gState.touchActiveLow ? INPUT_PULLUP : INPUT_PULLDOWN);
-  Serial.printf("[TOUCH] TTP223 configured on GPIO %d (%s)\n",
-                PIN_ANTENNA_TOUCH, gState.touchActiveLow ? "Active-LOW" : "Active-HIGH");
+  delay(5);
+  bool rawHigh = (digitalRead(PIN_ANTENNA_TOUCH) == HIGH);
+  gIsrPressed     = gIsrActiveLow ? !rawHigh : rawHigh;
+  gIsrLongHandled = gIsrPressed;
+  gIsrTapQueue    = 0;
+  gIsrPressQueue  = 0;
+  attachInterrupt(digitalPinToInterrupt(PIN_ANTENNA_TOUCH), ttp223ISR, CHANGE);
+  Serial.printf("[TOUCH] TTP223 ISR ready on GPIO %d (%s, initial=%s)\n",
+                PIN_ANTENNA_TOUCH, gState.touchActiveLow ? "Active-LOW" : "Active-HIGH",
+                gIsrPressed ? "PRESSED" : "idle");
 }
 
 void triggerAntennaShock() {
@@ -102,63 +142,58 @@ void cycleNextMood() {
 }
 
 void pollTTP223(uint32_t nowMs) {
-  static bool lastRaw = false;
-  static bool debounced = false;
-  static uint32_t lastChangeMs = 0;
-  static uint32_t pressStartMs = 0;
-  static bool longFired = false;
-
-  bool enabled = true, activeLow = false;
+  bool enabled = true;
   uint8_t mode = TOUCH_MODE_BOTH;
 
+  // Snapshot ISR flags atomically
+  noInterrupts();
+  bool     pressed    = gIsrPressed;
+  bool     longDone   = gIsrLongHandled;
+  uint32_t pressStart = gIsrPressMs;
+  uint8_t  taps       = gIsrTapQueue;   gIsrTapQueue   = 0;
+  uint8_t  presses    = gIsrPressQueue; gIsrPressQueue = 0;
+  interrupts();
+
   if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
-    enabled   = gState.touchEnabled;
-    activeLow = gState.touchActiveLow;
-    mode      = gState.touchActionMode;
+    enabled = gState.touchEnabled;
+    mode    = gState.touchActionMode;
+    gState.touchPressedNow = pressed;
     xSemaphoreGive(gStateMutex);
   }
 
-  bool rawLevel = (digitalRead(PIN_ANTENNA_TOUCH) == HIGH);
-  bool pressed = activeLow ? !rawLevel : rawLevel;
+  if (!enabled) return;
 
-  if (pressed != lastRaw) {
-    lastRaw = pressed;
-    lastChangeMs = nowMs;
+  if (mode == TOUCH_MODE_NEXT_ONLY) {
+    if (presses > 0) cycleNextMood();
+    return;
   }
 
-  // 30 ms clean debounce
-  if ((nowMs - lastChangeMs) >= 30 && pressed != debounced) {
-    debounced = pressed;
-    if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
-      gState.touchPressedNow = debounced;
-      xSemaphoreGive(gStateMutex);
-    }
-
-    if (!enabled) return;
-
-    if (debounced) {
-      // Finger just touched TTP223
-      pressStartMs = nowMs;
-      longFired = false;
-      if (mode == TOUCH_MODE_SHOCK_ONLY) {
-        triggerAntennaShock();
-        longFired = true;
-      } else if (mode == TOUCH_MODE_NEXT_ONLY) {
-        cycleNextMood();
-        longFired = true;
-      }
-    } else {
-      // Finger lifted: if it was a short tap in BOTH mode, cycle to next expression!
-      if (mode == TOUCH_MODE_BOTH && !longFired) {
-        cycleNextMood();
-      }
-    }
+  if (mode == TOUCH_MODE_SHOCK_ONLY) {
+    if (presses > 0) triggerAntennaShock();
+    return;
   }
 
-  // Check long-press threshold while finger is still held on TTP223
-  if (enabled && debounced && !longFired && mode == TOUCH_MODE_BOTH) {
-    if ((nowMs - pressStartMs) >= TOUCH_LONG_PRESS_MS) {
-      longFired = true;
+  // TOUCH_MODE_BOTH: Quick tap -> Next Mood | Hold >= 850ms -> Electric Shock!
+  if (taps > 0) {
+    cycleNextMood();
+  }
+
+  // Also check if held continuously >= TOUCH_LONG_PRESS_MS (sync with real pin level)
+  if (pressed && !longDone) {
+    bool rawHigh = (digitalRead(PIN_ANTENNA_TOUCH) == HIGH);
+    bool stillPressed = gIsrActiveLow ? !rawHigh : rawHigh;
+    if (!stillPressed) {
+      // Missed falling edge recovery: treat as quick tap!
+      noInterrupts();
+      gIsrPressed = false;
+      interrupts();
+      if ((nowMs - pressStart) < TOUCH_LONG_PRESS_MS) {
+        cycleNextMood();
+      }
+    } else if ((nowMs - pressStart) >= TOUCH_LONG_PRESS_MS) {
+      noInterrupts();
+      gIsrLongHandled = true;
+      interrupts();
       triggerAntennaShock();
     }
   }

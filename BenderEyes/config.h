@@ -21,8 +21,8 @@
 #define TFT_SPI_SAFE_HZ   24000000
 
 // Digital Touch Sensor Module (TTP223: VCC=3V3, GND=GND, I/O -> GPIO 32)
-#define PIN_ANTENNA_TOUCH 32
-#define TOUCH_LONG_PRESS_MS 700 // Hold >= 0.7s -> Electric Shock + Angry; quick tap -> Next Mood!
+#define PIN_ANTENNA_TOUCH   32
+#define TOUCH_LONG_PRESS_MS 850 // Hold >= 0.85s -> Electric Shock + Angry; quick tap -> Next Mood!
 
 // ============================================================
 // OPTIONAL AUDIO HARDWARE (Ready to plug in later!)
