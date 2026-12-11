@@ -1,0 +1,14 @@
+# Arquivos 3D originais do MakerWorld (grandes / licença padrão MakerWorld — baixar no link oficial no README)
+*.obj
+*.zip
+pecas/
+
+# Arquivos de build e sistema
+build/
+.pio/
+.vscode/
+*.bin
+*.elf
+*.map
+.DS_Store
+Thumbs.db
