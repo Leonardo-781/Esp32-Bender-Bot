@@ -33,16 +33,17 @@ Cabeça animatrônica interativa do **Bender Bending Rodríguez** (*Futurama*) i
   - Movimentos sacádicos com física de mola (*spring-damped*) e micro-oscilação
   - Piscada assimétrica natural (fecha rápido ~55 ms, abre suave ~130 ms) + piscada dupla ocasional
   - Olhos independentes (convergência sutil e expressões assimétricas)
-- **⚡ Antena Sensível ao Toque (`GPIO 32`):**
-  - Usa o sensor capacitivo nativo do ESP32 (`T9`) com **autocalibração no boot** e compensação de deriva
-  - Ao encostar na antena, dispara estática elétrica + raio nos olhos e entra em modo **Bravo**
+- **⚡ Sensor Touch TTP223 (`GPIO 32`):**
+  - **Toque rápido:** avança para a próxima expressão (cicla todas as 11 animações sem precisar do celular!)
+  - **Segurar (~0,7s):** dispara estática elétrica + raio nos olhos e entra em modo **Bravo**
+  - Configurável pelo painel web (ação do toque e polaridade ativo-HIGH / ativo-LOW)
 - **📱 Painel Web Mobile 100% Offline:**
   - Sobe ponto de acesso próprio **`Bender-WiFi`** (senha `bender123`, IP `http://192.168.4.1` + `http://bender.local` + Portal Cativo)
   - Opção para salvar o **Wi-Fi da casa** na Flash (NVS), mantendo o AP como reserva
-  - Troca de expressões, **pad táctil para guiar o olhar ao vivo**, **Auto-Humor**, **BPM**, calibração do touch e ajuste independente de **rotação (`0°/90°/180°/270°`)**, **inversão de cor IPS** e **troca Esq/Dir** salvos na Flash
-- **Arquitetura Dual-Core FreeRTOS:**
-  - **Core 1:** física dos olhos + renderização por faixas (`240×40 px`) sem *flicker*
-  - **Core 0:** servidor Web Wi-Fi, portal cativo, leitura capacitiva da antena e comandos Serial
+  - Troca de expressões, **pad táctil para guiar o olhar ao vivo**, **Auto-Humor**, **BPM**, modo do TTP223, chave **Turbo 40 MHz / Seguro 24 MHz** e ajuste independente de **rotação (`0°/90°/180°/270°`)**, **inversão de cor IPS** e **troca Esq/Dir** salvos na Flash
+- **Motor Gráfico v2.0 Turbo (Dual-Core FreeRTOS, zero bibliotecas externas!):**
+  - **Core 1:** física dos olhos + renderização pré-swapped (`SPI.writeBytes` a `40 MHz`) com recorte circular e *dirty-strip skipping* — **~55–60 FPS** nas expressões clássicas!
+  - **Core 0:** servidor Web Wi-Fi, portal cativo, leitura do TTP223 com debounce e comandos Serial
 - **🔊 Hooks Prontos para Áudio:** pinos e ganchos preparados em `config.h` e `bender_state.h` para plugar **DFPlayer Mini (MP3/microSD)** ou **amplificador I2S MAX98357A**.
 
 ---
@@ -54,7 +55,7 @@ Cabeça animatrônica interativa do **Bender Bending Rodríguez** (*Futurama*) i
 | **ESP32 DevKit v1** (30 ou 38 pinos) | 1 | Dual-Core 240 MHz (ESP32-WROOM-32) |
 | **Display TFT Redondo 1.28" GC9A01** (`240×240` SPI) | 2 | Encaixe exato no `Screen_Mount` (`Ø 32,5 mm`) |
 | **Jumpers / Fios curtos (< 15 cm)** | ~15 | Fios curtos garantem sinal SPI limpo |
-| **Fio de cobre + fita metálica** *(opcional)* | 1 | Para antena capacitiva sensível ao toque |
+| **Módulo Sensor Touch TTP223** | 1 | `VCC`→`3V3`, `GND`→`GND`, `I/O`→`GPIO 32` |
 | **DFPlayer Mini** ou **MAX98357A + Falante 3W** *(futuro)* | 1 | Expansão de voz/frases do Bender |
 
 ---
@@ -79,7 +80,7 @@ Cabeça animatrônica interativa do **Bender Bending Rodríguez** (*Futurama*) i
 
 | Periférico | Pino no Módulo | Pino no ESP32 | Status |
 | :--- | :--- | :--- | :--- |
-| **Antena Touch** | Fio / fita condutiva | **`GPIO 32`** (`T9`) | Ativo |
+| **Sensor Touch TTP223** | `I/O` (`VCC` em `3V3`, `GND` em `GND`) | **`GPIO 32`** | Toque: próximo / Segurar: choque |
 | **DFPlayer Mini** *(Opção A)* | `TX` / `RX` *(resistor 1 kΩ no RX)* | **`GPIO 16`** / **`GPIO 17`** | Preparado em `config.h` |
 | **I2S MAX98357A** *(Opção B)* | `BCLK` / `LRC` / `DIN` | **`GPIO 26`** / **`25`** / **`27`** | Preparado em `config.h` |
 
@@ -107,8 +108,7 @@ Ao separar o `Bender.obj` em objetos individuais, imprima por cor:
 ## 🚀 Como Compilar e Gravar
 
 ### Bibliotecas necessárias
-- Core **ESP32 by Espressif Systems** (testado na versão `3.3.11`)
-- **Adafruit GFX Library** (`GFXcanvas16`)
+- Apenas o core **ESP32 by Espressif Systems** (testado na versão `3.3.11`) — **zero bibliotecas externas necessárias!**
 
 ### Via Arduino IDE
 1. Abra [`BenderEyes/BenderEyes.ino`](BenderEyes/BenderEyes.ino).

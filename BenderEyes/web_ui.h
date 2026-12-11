@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
-// Sleek, self-contained mobile-first Bender Control Panel (works 100% offline on Bender-WiFi!)
+// Mobile-first Bender Control Panel (100% offline on Bender-WiFi!)
 static const char WEB_UI_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -9,7 +9,7 @@ static const char WEB_UI_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Bender Control</title>
 <style>
-:root{--bg:#0d1117;--card:#161b22;--bd:#2d333b;--tx:#e6edf3;--mu:#8b949e;--ac:#f5d94e;--warn:#f0883e;--ok:#3fb950;--err:#f85149}
+:root{--bg:#0d1117;--card:#161b22;--bd:#2d333b;--tx:#e6edf3;--mu:#8b949e;--ac:#f5d94e;--warn:#f0883e;--ok:#3fb950}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;padding:12px;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--tx);max-width:520px;margin-inline:auto}
 h1{font-size:1.15rem;margin:0;display:flex;align-items:center;gap:8px}
@@ -70,7 +70,7 @@ input[type=text],input[type=password],select{background:#0d1117;color:var(--tx);
   </div>
   <div class="pad-wrap">
     <div id="pad"><div id="dot"></div></div>
-    <div class="small">Arraste o dedo para mirar os olhos • Solte ou marque Autônomo para olhar sozinho</div>
+    <div class="small">Arraste para mirar os olhos • Duplo toque volta ao modo autônomo</div>
   </div>
   <div class="ctrl" style="margin-top:10px">
     <span>🎵 BPM Equalizador</span>
@@ -80,7 +80,7 @@ input[type=text],input[type=password],select{background:#0d1117;color:var(--tx);
 </div>
 
 <div class="card">
-  <div class="ct"><span>Calibração Telas &amp; Antena</span><span id="touchRead" class="small">Touch: --</span></div>
+  <div class="ct"><span>Telas &amp; Sensor TTP223 (GPIO 32)</span><span id="touchRead" class="small">TTP223: Livre</span></div>
   <div class="ctrl">
     <span>Rotação Esq / Dir</span>
     <div style="display:flex;gap:6px">
@@ -89,17 +89,21 @@ input[type=text],input[type=password],select{background:#0d1117;color:var(--tx);
     </div>
   </div>
   <div class="ctrl">
-    <label class="sw"><input type="checkbox" id="invCol" checked onchange="saveDisp()"> Inverter cores (IPS)</label>
+    <label class="sw"><input type="checkbox" id="invCol" checked onchange="saveDisp()"> Inverter IPS</label>
     <label class="sw"><input type="checkbox" id="swapEye" onchange="saveDisp()"> Trocar Esq/Dir</label>
+    <label class="sw"><input type="checkbox" id="fastSpi" checked onchange="saveDisp()"> Turbo 40MHz</label>
   </div>
   <div class="ctrl">
-    <label class="sw"><input type="checkbox" id="touchEn" checked onchange="saveTouch()"> Antena Touch (GPIO32)</label>
-    <button style="flex:0;padding:6px 10px" onclick="api('/api/touch?recal=1')">Calibrar</button>
+    <span>Ação TTP223</span>
+    <select id="tMode" onchange="saveTouch()">
+      <option value="0">Toque: Próximo | Segurar: Choque</option>
+      <option value="1">Sempre Próxima Animação</option>
+      <option value="2">Sempre Choque + Bravo</option>
+    </select>
   </div>
   <div class="ctrl">
-    <span>Sensibilidade</span>
-    <input type="range" id="tSens" min="15" max="60" value="35" oninput="tSensVal.textContent=this.value+'%'" onchange="saveTouch()">
-    <span id="tSensVal" style="width:36px;text-align:right">35%</span>
+    <label class="sw"><input type="checkbox" id="touchEn" checked onchange="saveTouch()"> Ativar TTP223</label>
+    <label class="sw"><input type="checkbox" id="touchLow" onchange="saveTouch()"> Invertido (Ativo LOW)</label>
   </div>
 </div>
 
@@ -140,16 +144,14 @@ function toggleAutoMood(){
   api('/api/automood?en='+(autoMood?1:0));
 }
 
-function setAutoGaze(en){
-  api('/api/gaze?auto='+(en?1:0));
-}
+function setAutoGaze(en){ api('/api/gaze?auto='+(en?1:0)); }
 
 function saveDisp(){
-  api(`/api/display?rotL=${$('rotL').value}&rotR=${$('rotR').value}&inv=${$('invCol').checked?1:0}&swap=${$('swapEye').checked?1:0}`);
+  api(`/api/display?rotL=${$('rotL').value}&rotR=${$('rotR').value}&inv=${$('invCol').checked?1:0}&swap=${$('swapEye').checked?1:0}&fast=${$('fastSpi').checked?1:0}`);
 }
 
 function saveTouch(){
-  api(`/api/touch?en=${$('touchEn').checked?1:0}&sens=${$('tSens').value}`);
+  api(`/api/touch?en=${$('touchEn').checked?1:0}&low=${$('touchLow').checked?1:0}&mode=${$('tMode').value}`);
 }
 
 async function saveWifi(){
@@ -160,20 +162,17 @@ async function saveWifi(){
   alert('Wi-Fi salvo! O Bender vai reiniciar para conectar.');
 }
 
-// Touchpad gaze controller
 const pad=$('pad'), dot=$('dot');
 let dragging=false;
 function sendPad(cx,cy){
   const r=pad.getBoundingClientRect();
-  let nx=((cx-r.left)/r.width)*2-1;
-  let ny=((cy-r.top)/r.height)*2-1;
-  nx=Math.max(-1,Math.min(1,nx));
-  ny=Math.max(-1,Math.min(1,ny));
+  let nx=Math.max(-1,Math.min(1,((cx-r.left)/r.width)*2-1));
+  let ny=Math.max(-1,Math.min(1,((cy-r.top)/r.height)*2-1));
   dot.style.left=((nx+1)*50)+'%';
   dot.style.top=((ny+1)*50)+'%';
   $('chkAutoGaze').checked=false;
   const now=Date.now();
-  if(now-lastGazeSent>55){
+  if(now-lastGazeSent>50){
     lastGazeSent=now;
     api(`/api/gaze?auto=0&x=${nx.toFixed(2)}&y=${ny.toFixed(2)}`);
   }
@@ -194,14 +193,13 @@ async function pollStatus(){
   if(!dragging) $('chkAutoGaze').checked=!!d.autoGaze;
   $('bpm').value=d.bpm; $('bpmVal').textContent=d.bpm;
   $('rotL').value=d.rotL; $('rotR').value=d.rotR;
-  $('invCol').checked=!!d.inv; $('swapEye').checked=!!d.swap;
-  $('touchEn').checked=!!d.touchEn;
-  $('tSens').value=d.touchSens; $('tSensVal').textContent=d.touchSens+'%';
-  $('touchRead').textContent=`T9: ${d.touchVal} (base ${d.touchBase})`;
+  $('invCol').checked=!!d.inv; $('swapEye').checked=!!d.swap; $('fastSpi').checked=!!d.fast;
+  $('touchEn').checked=!!d.touchEn; $('touchLow').checked=!!d.touchLow; $('tMode').value=d.touchMode;
+  $('touchRead').textContent=d.touchNow?'TTP223: TOCADO!':'TTP223: Livre';
   if(d.staIp && d.staIp.length>3) $('staIp').textContent=`Rede: ${d.staIp}`;
 }
 pollStatus();
-setInterval(pollStatus,2000);
+setInterval(pollStatus,1500);
 </script>
 </body>
 </html>)rawliteral";

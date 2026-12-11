@@ -1,13 +1,13 @@
 // =========================================================================
-// BENDER ANIMATED EYES - ESP32 DevKit v1 + 2x GC9A01 1.28" 240x240 TFT
+// BENDER ANIMATED EYES v2.0 TURBO - ESP32 DevKit v1 + 2x GC9A01 1.28" 240x240
 // Features:
-//   - Dual-Core FreeRTOS (Core 1: Zero-Flicker Strip-DMA Renderer | Core 0: Wi-Fi + Touch)
+//   - Dual-Core FreeRTOS (Core 1: Turbo 40MHz Dirty-Strip Engine | Core 0: Wi-Fi + TTP223)
 //   - 11 Authentic Futurama Bender Expressions (including Fire/Cigar & Music Equalizer)
-//   - Spring-damped saccade gaze physics, asymmetric blink, independent L/R eyes
-//   - Auto-calibrated capacitive touch antenna (GPIO 32) with shock glitch reaction
+//   - TTP223 Digital Touch Sensor on GPIO 32:
+//       * Quick Tap  -> Cycle to Next Expression (all 11 moods!)
+//       * Long Hold (>= 0.7s) -> Electric Shock Glitch + Angry!
 //   - Built-in offline Mobile Web Control Panel (AP "Bender-WiFi" + optional Home Wi-Fi)
-//   - Persistent NVS calibration (L/R rotation, color invert, eye swap, touch sensitivity)
-//   - Ready-to-plug audio hooks for DFPlayer Mini or I2S MAX98357A
+//   - Persistent NVS calibration (L/R rotation, color invert, eye swap, 40/24 MHz SPI, TTP223)
 // =========================================================================
 
 #include <Arduino.h>
@@ -36,13 +36,16 @@ static bool gApActive = false;
 // =========================================================================
 void loadSettings() {
   prefs.begin("bender", true);
-  gState.rotLeft          = prefs.getUChar("rotL", 0) & 3;
-  gState.rotRight         = prefs.getUChar("rotR", 0) & 3;
-  gState.invertColors     = prefs.getBool("inv", true);
-  gState.swapEyes         = prefs.getBool("swap", false);
-  gState.touchEnabled     = prefs.getBool("tEn", true);
-  gState.touchSensitivity = clampf(prefs.getUChar("tSens", 35), 15, 60);
-  gState.eqBpm            = clampf(prefs.getUShort("bpm", 122), 70, 180);
+  gState.rotLeft         = prefs.getUChar("rotL", 0) & 3;
+  gState.rotRight        = prefs.getUChar("rotR", 0) & 3;
+  gState.invertColors    = prefs.getBool("inv", true);
+  gState.swapEyes        = prefs.getBool("swap", false);
+  gState.fastSpi         = prefs.getBool("fast", true);
+  gState.touchEnabled    = prefs.getBool("tEn", true);
+  gState.touchActiveLow  = prefs.getBool("tLow", false);
+  gState.touchActionMode = prefs.getUChar("tMode", TOUCH_MODE_BOTH);
+  if (gState.touchActionMode > TOUCH_MODE_SHOCK_ONLY) gState.touchActionMode = TOUCH_MODE_BOTH;
+  gState.eqBpm           = (uint16_t)clampf(prefs.getUShort("bpm", 122), 70, 180);
   prefs.end();
 }
 
@@ -52,115 +55,124 @@ void saveDisplaySettings() {
   prefs.putUChar("rotR", gState.rotRight);
   prefs.putBool("inv", gState.invertColors);
   prefs.putBool("swap", gState.swapEyes);
+  prefs.putBool("fast", gState.fastSpi);
   prefs.end();
 }
 
 void saveTouchSettings() {
   prefs.begin("bender", false);
   prefs.putBool("tEn", gState.touchEnabled);
-  prefs.putUChar("tSens", gState.touchSensitivity);
+  prefs.putBool("tLow", gState.touchActiveLow);
+  prefs.putUChar("tMode", gState.touchActionMode);
   prefs.end();
 }
 
 // =========================================================================
-// CAPACITIVE TOUCH ANTENNA (AUTO-CALIBRATED ON BOOT)
+// TTP223 DIGITAL TOUCH SENSOR (GPIO 32)
+// Quick Tap (< 700ms) -> Next Mood | Long Hold (>= 700ms) -> Electric Shock!
 // =========================================================================
-void calibrateTouchAntenna() {
-  uint32_t sum = 0;
-  for (int i = 0; i < 20; ++i) {
-    sum += touchRead(PIN_ANTENNA_TOUCH);
-    delay(8);
-  }
-  uint16_t base = (uint16_t)(sum / 20);
-  if (base < 10) base = 40; // guard against grounded pin
-  if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(20)) == pdTRUE) {
-    gState.touchBaseline = base;
-    gState.touchLastVal  = base;
-    xSemaphoreGive(gStateMutex);
-  }
-  Serial.printf("[TOUCH] Antenna GPIO %d calibrated -> baseline = %u\n", PIN_ANTENNA_TOUCH, base);
+void setupTouchSensor() {
+  pinMode(PIN_ANTENNA_TOUCH, gState.touchActiveLow ? INPUT_PULLUP : INPUT_PULLDOWN);
+  Serial.printf("[TOUCH] TTP223 configured on GPIO %d (%s)\n",
+                PIN_ANTENNA_TOUCH, gState.touchActiveLow ? "Active-LOW" : "Active-HIGH");
 }
 
 void triggerAntennaShock() {
   if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
-    if (gState.shockTimer <= 0.0f) {
-      gState.prevMoodBeforeShock = gState.mood;
-    }
+    if (gState.shockTimer <= 0.0f) gState.prevMoodBeforeShock = gState.mood;
     gState.shockTimer = 1.80f; // 0.35s electric glitch + 1.45s angry glare
     xSemaphoreGive(gStateMutex);
   }
   benderOnAudioEvent("antenna_shock");
-  Serial.println("[TOUCH] ⚡ Antenna touched! Triggering electric shock + Angry!");
+  Serial.println("[TOUCH] ⚡ Segurar -> Choque eletrico + Bravo!");
 }
 
-void pollAntennaTouch(uint32_t nowMs) {
-  static uint32_t lastPollMs = 0;
-  static uint32_t lastTriggerMs = 0;
-  static uint8_t hitStreak = 0;
+void cycleNextMood() {
+  int nextM = 0;
+  if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+    nextM = ((int)gState.mood + 1) % MOOD_COUNT;
+    gState.mood = (BenderMood)nextM;
+    gState.shockTimer = 0.0f;
+    gState.autoMood = false;
+    xSemaphoreGive(gStateMutex);
+  }
+  benderOnAudioEvent(MOOD_PRESETS[nextM].id);
+  Serial.printf("[TOUCH] 🎭 Toque rapido -> %s (%d/%d)\n",
+                MOOD_PRESETS[nextM].name, nextM, MOOD_COUNT - 1);
+}
 
-  if (nowMs - lastPollMs < 40) return;
-  lastPollMs = nowMs;
+void pollTTP223(uint32_t nowMs) {
+  static bool lastRaw = false;
+  static bool debounced = false;
+  static uint32_t lastChangeMs = 0;
+  static uint32_t pressStartMs = 0;
+  static bool longFired = false;
 
-  bool enabled = true;
-  bool recal = false;
-  uint16_t base = 60;
-  uint8_t sens = 35;
+  bool enabled = true, activeLow = false;
+  uint8_t mode = TOUCH_MODE_BOTH;
 
   if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
-    enabled = gState.touchEnabled;
-    recal   = gState.touchRecalRequested;
-    base    = gState.touchBaseline;
-    sens    = gState.touchSensitivity;
-    gState.touchRecalRequested = false;
+    enabled   = gState.touchEnabled;
+    activeLow = gState.touchActiveLow;
+    mode      = gState.touchActionMode;
     xSemaphoreGive(gStateMutex);
   }
 
-  if (recal) {
-    calibrateTouchAntenna();
-    return;
+  bool rawLevel = (digitalRead(PIN_ANTENNA_TOUCH) == HIGH);
+  bool pressed = activeLow ? !rawLevel : rawLevel;
+
+  if (pressed != lastRaw) {
+    lastRaw = pressed;
+    lastChangeMs = nowMs;
   }
 
-  // Average 3 samples to filter electrical noise
-  uint16_t val = (uint16_t)((touchRead(PIN_ANTENNA_TOUCH) + touchRead(PIN_ANTENNA_TOUCH) + touchRead(PIN_ANTENNA_TOUCH)) / 3);
-
-  if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
-    gState.touchLastVal = val;
-    xSemaphoreGive(gStateMutex);
-  }
-
-  if (!enabled || base < 12) return;
-
-  // ESP32 capacitive touch drops BELOW baseline when touched
-  uint16_t threshold = (uint16_t)((uint32_t)base * (100 - sens) / 100);
-  if (val < threshold && val > 2) {
-    if (++hitStreak >= 2 && (nowMs - lastTriggerMs > 2200)) {
-      lastTriggerMs = nowMs;
-      hitStreak = 0;
-      triggerAntennaShock();
+  // 30 ms clean debounce
+  if ((nowMs - lastChangeMs) >= 30 && pressed != debounced) {
+    debounced = pressed;
+    if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+      gState.touchPressedNow = debounced;
+      xSemaphoreGive(gStateMutex);
     }
-  } else {
-    hitStreak = 0;
-    // Slowly track ambient temperature/humidity drift when untouched
-    if (abs((int)val - (int)base) < 6 && (nowMs % 5000 < 45)) {
-      if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
-        gState.touchBaseline = (uint16_t)((gState.touchBaseline * 7 + val) / 8);
-        xSemaphoreGive(gStateMutex);
+
+    if (!enabled) return;
+
+    if (debounced) {
+      // Finger just touched TTP223
+      pressStartMs = nowMs;
+      longFired = false;
+      if (mode == TOUCH_MODE_SHOCK_ONLY) {
+        triggerAntennaShock();
+        longFired = true;
+      } else if (mode == TOUCH_MODE_NEXT_ONLY) {
+        cycleNextMood();
+        longFired = true;
+      }
+    } else {
+      // Finger lifted: if it was a short tap in BOTH mode, cycle to next expression!
+      if (mode == TOUCH_MODE_BOTH && !longFired) {
+        cycleNextMood();
       }
     }
   }
+
+  // Check long-press threshold while finger is still held on TTP223
+  if (enabled && debounced && !longFired && mode == TOUCH_MODE_BOTH) {
+    if ((nowMs - pressStartMs) >= TOUCH_LONG_PRESS_MS) {
+      longFired = true;
+      triggerAntennaShock();
+    }
+  }
 }
 
 // =========================================================================
-// CORE 1 TASK: HIGH-FPS EYE PHYSICS + DOUBLE-BUFFERED DMA RENDERING
+// CORE 1 TASK: HIGH-FPS EYE PHYSICS + TURBO DIRTY-STRIP RENDERING
 // =========================================================================
 void updateEyePhysics(float dt, uint32_t nowMs) {
   BenderMood mood;
-  bool autoGaze, autoMood, blinkReq;
+  bool autoGaze, blinkReq;
   float manX, manY;
-  float shockTimer;
 
   if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
-    // Handle antenna shock timer transition
     if (gState.shockTimer > 0.0f) {
       gState.shockTimer -= dt;
       if (gState.shockTimer <= 1.45f && gState.shockTimer > 0.0f) {
@@ -171,7 +183,6 @@ void updateEyePhysics(float dt, uint32_t nowMs) {
       }
     }
 
-    // Optional autonomous mood cycling ("Auto-Humor")
     if (gState.autoMood && gState.shockTimer <= 0.0f && nowMs >= gState.nextAutoMoodMs) {
       static const BenderMood showMoods[] = {
         MOOD_NORMAL, MOOD_SUSPICIOUS, MOOD_FIRE, MOOD_DRUNK,
@@ -183,31 +194,24 @@ void updateEyePhysics(float dt, uint32_t nowMs) {
       gState.nextAutoMoodMs = nowMs + 8500 + (esp_random() % 6500);
     }
 
-    mood       = gState.mood;
-    autoGaze   = gState.autoGaze;
-    autoMood   = gState.autoMood;
-    blinkReq   = gState.blinkRequested;
-    manX       = gState.manualGazeX;
-    manY       = gState.manualGazeY;
-    shockTimer = gState.shockTimer;
+    mood     = gState.mood;
+    autoGaze = gState.autoGaze;
+    blinkReq = gState.blinkRequested;
+    manX     = gState.manualGazeX;
+    manY     = gState.manualGazeY;
     gState.blinkRequested = false;
     xSemaphoreGive(gStateMutex);
   } else {
     return;
   }
 
-  (void)autoMood;
-  (void)shockTimer;
-
   const MoodPreset& preset = MOOD_PRESETS[mood];
 
-  // 1. Saccade gaze target selection
   if (autoGaze) {
     if (nowMs >= gState.nextSaccadeMs) {
       uint32_t r = esp_random() % 100;
       if (r < 28) {
-        gState.targetX = 0.0f;
-        gState.targetY = 0.0f;
+        gState.targetX = 0.0f; gState.targetY = 0.0f;
       } else {
         gState.targetX = ((float)(esp_random() % 200) / 100.0f - 1.0f) * 0.85f;
         gState.targetY = ((float)(esp_random() % 200) / 100.0f - 1.0f) * 0.50f;
@@ -219,18 +223,16 @@ void updateEyePhysics(float dt, uint32_t nowMs) {
     gState.targetY = manY;
   }
 
-  // 2. Spring-damped saccade physics (fast organic snap, natural settle!)
-  const float stiffness = 135.0f;
-  const float damping   = 18.0f;
-  float ax = (gState.targetX - gState.gazeX) * stiffness - gState.velX * damping;
-  float ay = (gState.targetY - gState.gazeY) * stiffness - gState.velY * damping;
-  gState.velX  += ax * dt;
-  gState.velY  += ay * dt;
-  gState.gazeX  = clampf(gState.gazeX + gState.velX * dt, -1.15f, 1.15f);
-  gState.gazeY  = clampf(gState.gazeY + gState.velY * dt, -1.0f,  1.0f);
+  // Spring-damped saccade physics
+  const float stiffness = 145.0f;
+  const float damping   = 18.5f;
+  gState.velX += ((gState.targetX - gState.gazeX) * stiffness - gState.velX * damping) * dt;
+  gState.velY += ((gState.targetY - gState.gazeY) * stiffness - gState.velY * damping) * dt;
+  gState.gazeX = clampf(gState.gazeX + gState.velX * dt, -1.15f, 1.15f);
+  gState.gazeY = clampf(gState.gazeY + gState.velY * dt, -1.0f,  1.0f);
 
-  // 3. Smooth eyelid, tilt, pupil & sclera color interpolation
-  float k = clampf(dt * 11.0f, 0.0f, 1.0f);
+  // Smooth expression transitions
+  float k = clampf(dt * 12.0f, 0.0f, 1.0f);
   gState.topL  = lerpf(gState.topL,  preset.topL,      k);
   gState.topR  = lerpf(gState.topR,  preset.topR,      k);
   gState.botL  = lerpf(gState.botL,  preset.botL,      k);
@@ -242,7 +244,7 @@ void updateEyePhysics(float dt, uint32_t nowMs) {
   gState.colG  = lerpf(gState.colG,  (float)preset.g,  k);
   gState.colB  = lerpf(gState.colB,  (float)preset.b,  k);
 
-  // 4. Asymmetric blink state machine (fast close ~55ms, smooth open ~130ms)
+  // Asymmetric natural blink
   bool canBlink = (mood != MOOD_SLEEP && mood != MOOD_HYPNO && mood != MOOD_EQUALIZER);
   if (blinkReq && canBlink && gState.blinkPhase == 0) {
     gState.blinkPhase = 1;
@@ -258,10 +260,7 @@ void updateEyePhysics(float dt, uint32_t nowMs) {
 
   if (gState.blinkPhase == 1) {
     gState.blink += dt * 18.0f;
-    if (gState.blink >= 1.0f) {
-      gState.blink = 1.0f;
-      gState.blinkPhase = 2;
-    }
+    if (gState.blink >= 1.0f) { gState.blink = 1.0f; gState.blinkPhase = 2; }
   } else if (gState.blinkPhase == 2) {
     gState.blink -= dt * 7.8f;
     if (gState.blink <= 0.0f) {
@@ -284,17 +283,18 @@ void renderTask(void* pvParameters) {
   uint32_t fpsFrames = 0;
 
   for (;;) {
+    uint32_t frameStartMs = millis();
     uint32_t nowUs = micros();
     float dt = (nowUs - lastUs) * 1e-6f;
     lastUs = nowUs;
     if (dt > 0.06f) dt = 0.06f;
     if (dt < 0.001f) dt = 0.001f;
 
-    uint32_t nowMs = millis();
-    updateEyePhysics(dt, nowMs);
-    renderer.renderBothEyes(dt, nowMs);
+    updateEyePhysics(dt, frameStartMs);
+    renderer.renderBothEyes(dt, frameStartMs);
 
     fpsFrames++;
+    uint32_t nowMs = millis();
     if (nowMs - fpsWindowStart >= 1000) {
       float fps = fpsFrames * 1000.0f / (float)(nowMs - fpsWindowStart);
       if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
@@ -306,8 +306,13 @@ void renderTask(void* pvParameters) {
       fpsWindowStart = nowMs;
     }
 
-    // Brief yield to keep Core 1 IDLE watchdog happy
-    vTaskDelay(1);
+    // Pace cleanly to <= 60 FPS (16 ms) when dirty-strip skipping finishes early
+    uint32_t elapsed = millis() - frameStartMs;
+    if (elapsed < 16) {
+      vTaskDelay(pdMS_TO_TICKS(16 - elapsed));
+    } else {
+      vTaskDelay(1);
+    }
   }
 }
 
@@ -321,23 +326,24 @@ String buildStatusJson() {
     xSemaphoreGive(gStateMutex);
   }
   String j;
-  j.reserve(280);
-  j += "{\"mood\":";      j += (int)s.mood;
+  j.reserve(300);
+  j += "{\"mood\":";       j += (int)s.mood;
   j += ",\"moodName\":\""; j += MOOD_PRESETS[s.mood].name;
   j += "\",\"autoGaze\":"; j += s.autoGaze ? 1 : 0;
-  j += ",\"autoMood\":";  j += s.autoMood ? 1 : 0;
-  j += ",\"bpm\":";       j += s.eqBpm;
-  j += ",\"rotL\":";      j += s.rotLeft;
-  j += ",\"rotR\":";      j += s.rotRight;
-  j += ",\"inv\":";       j += s.invertColors ? 1 : 0;
-  j += ",\"swap\":";      j += s.swapEyes ? 1 : 0;
-  j += ",\"touchEn\":";   j += s.touchEnabled ? 1 : 0;
-  j += ",\"touchSens\":"; j += s.touchSensitivity;
-  j += ",\"touchVal\":";  j += s.touchLastVal;
-  j += ",\"touchBase\":"; j += s.touchBaseline;
-  j += ",\"fps\":";       j += String(s.currentFps, 1);
-  j += ",\"heap\":";      j += (ESP.getFreeHeap() / 1024);
-  j += ",\"staIp\":\"";   j += gStaIp;
+  j += ",\"autoMood\":";   j += s.autoMood ? 1 : 0;
+  j += ",\"bpm\":";        j += s.eqBpm;
+  j += ",\"rotL\":";       j += s.rotLeft;
+  j += ",\"rotR\":";       j += s.rotRight;
+  j += ",\"inv\":";        j += s.invertColors ? 1 : 0;
+  j += ",\"swap\":";       j += s.swapEyes ? 1 : 0;
+  j += ",\"fast\":";       j += s.fastSpi ? 1 : 0;
+  j += ",\"touchEn\":";    j += s.touchEnabled ? 1 : 0;
+  j += ",\"touchLow\":";   j += s.touchActiveLow ? 1 : 0;
+  j += ",\"touchMode\":";  j += (int)s.touchActionMode;
+  j += ",\"touchNow\":";   j += s.touchPressedNow ? 1 : 0;
+  j += ",\"fps\":";        j += String(s.currentFps, 1);
+  j += ",\"heap\":";       j += (ESP.getFreeHeap() / 1024);
+  j += ",\"staIp\":\"";    j += gStaIp;
   j += "\"}";
   return j;
 }
@@ -423,6 +429,7 @@ void setupWebServer() {
       if (server.hasArg("rotR")) gState.rotRight = server.arg("rotR").toInt() & 3;
       if (server.hasArg("inv"))  gState.invertColors = server.arg("inv").toInt() != 0;
       if (server.hasArg("swap")) gState.swapEyes = server.arg("swap").toInt() != 0;
+      if (server.hasArg("fast")) gState.fastSpi = server.arg("fast").toInt() != 0;
       gState.displayConfigDirty = true;
       xSemaphoreGive(gStateMutex);
     }
@@ -431,12 +438,17 @@ void setupWebServer() {
   });
 
   server.on("/api/touch", HTTP_GET, []() {
+    bool lowChanged = false;
     if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(15)) == pdTRUE) {
-      if (server.hasArg("en"))    gState.touchEnabled = server.arg("en").toInt() != 0;
-      if (server.hasArg("sens"))  gState.touchSensitivity = (uint8_t)clampf(server.arg("sens").toInt(), 15, 60);
-      if (server.hasArg("recal")) gState.touchRecalRequested = true;
+      if (server.hasArg("en"))   gState.touchEnabled = server.arg("en").toInt() != 0;
+      if (server.hasArg("low"))  { gState.touchActiveLow = server.arg("low").toInt() != 0; lowChanged = true; }
+      if (server.hasArg("mode")) {
+        int md = server.arg("mode").toInt();
+        if (md >= 0 && md <= TOUCH_MODE_SHOCK_ONLY) gState.touchActionMode = (uint8_t)md;
+      }
       xSemaphoreGive(gStateMutex);
     }
+    if (lowChanged) setupTouchSensor();
     saveTouchSettings();
     server.send(200, "application/json", "{\"ok\":1}");
   });
@@ -455,7 +467,6 @@ void setupWebServer() {
     server.send(400, "application/json", "{\"ok\":0}");
   });
 
-  // Captive portal redirect for Android/iOS when connected to Bender-WiFi AP
   server.onNotFound([]() {
     server.sendHeader("Location", String("http://") + WiFi.softAPIP().toString(), true);
     server.send(302, "text/plain", "");
@@ -480,17 +491,13 @@ void setupWiFi() {
                 AP_SSID, AP_PASS, apIp.toString().c_str());
 
   if (savedSsid.length() > 0) {
-    Serial.printf("[WIFI] Connecting to saved Wi-Fi '%s'...\n", savedSsid.c_str());
+    Serial.printf("[WIFI] Connecting to '%s'...\n", savedSsid.c_str());
     WiFi.begin(savedSsid.c_str(), savedPass.c_str());
     uint32_t t0 = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - t0 < 6000) {
-      delay(200);
-    }
+    while (WiFi.status() != WL_CONNECTED && millis() - t0 < 6000) delay(200);
     if (WiFi.status() == WL_CONNECTED) {
       gStaIp = WiFi.localIP().toString();
-      Serial.printf("[WIFI] Connected! Home IP: http://%s\n", gStaIp.c_str());
-    } else {
-      Serial.println("[WIFI] Saved Wi-Fi not found; using Bender-WiFi AP.");
+      Serial.printf("[WIFI] Home IP: http://%s\n", gStaIp.c_str());
     }
   }
 
@@ -500,9 +507,6 @@ void setupWiFi() {
   }
 }
 
-// =========================================================================
-// SERIAL DEBUG COMMANDS (115200 baud)
-// =========================================================================
 void handleSerialCommands() {
   if (!Serial.available()) return;
   String cmd = Serial.readStringUntil('\n');
@@ -510,14 +514,11 @@ void handleSerialCommands() {
   if (cmd.length() == 0) return;
 
   if (cmd == "b") {
-    if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
-      gState.blinkRequested = true;
-      xSemaphoreGive(gStateMutex);
-    }
+    if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(10)) == pdTRUE) { gState.blinkRequested = true; xSemaphoreGive(gStateMutex); }
+  } else if (cmd == "n") {
+    cycleNextMood();
   } else if (cmd == "s") {
     triggerAntennaShock();
-  } else if (cmd == "c") {
-    calibrateTouchAntenna();
   } else if (cmd == "i") {
     Serial.println(buildStatusJson());
   } else if (cmd.startsWith("m")) {
@@ -533,61 +534,50 @@ void handleSerialCommands() {
   }
 }
 
-// =========================================================================
-// SETUP & LOOP (CORE 0)
-// =========================================================================
 void setup() {
   Serial.begin(115200);
   delay(200);
-  Serial.println("\n==========================================");
-  Serial.println("  BENDER ANIMATED EYES - ESP32 DevKit v1");
-  Serial.println("==========================================");
+  Serial.println("\n=============================================");
+  Serial.println("  BENDER EYES v2.0 TURBO - ESP32 DevKit v1");
+  Serial.println("=============================================");
 
   gStateMutex = xSemaphoreCreateMutex();
   loadSettings();
+  setupTouchSensor();
 
   if (!renderer.begin()) {
     Serial.println("[FATAL] Display renderer init failed!");
   } else {
-    Serial.printf("[EYE] Dual GC9A01 ready (SCLK=%d MOSI=%d DC=%d RST=%d CS_L=%d CS_R=%d @ %d MHz)\n",
+    Serial.printf("[EYE] Turbo GC9A01 ready (SCLK=%d MOSI=%d DC=%d RST=%d CS_L=%d CS_R=%d @ %d MHz)\n",
                   PIN_TFT_SCLK, PIN_TFT_MOSI, PIN_TFT_DC, PIN_TFT_RST,
-                  PIN_TFT_CS_LEFT, PIN_TFT_CS_RIGHT, TFT_SPI_FREQ_HZ / 1000000);
+                  PIN_TFT_CS_LEFT, PIN_TFT_CS_RIGHT,
+                  (gState.fastSpi ? TFT_SPI_FAST_HZ : TFT_SPI_SAFE_HZ) / 1000000);
   }
 
-  calibrateTouchAntenna();
   setupWiFi();
   setupWebServer();
 
-  // Launch dedicated high-priority render loop on Core 1
-  xTaskCreatePinnedToCore(
-    renderTask,
-    "BenderRender",
-    8192,
-    nullptr,
-    2,
-    nullptr,
-    1
-  );
+  xTaskCreatePinnedToCore(renderTask, "BenderRender", 8192, nullptr, 2, nullptr, 1);
 
   benderOnAudioEvent("boot");
   Serial.printf("[SYS] Ready! Free Heap: %u KB\n", ESP.getFreeHeap() / 1024);
-  Serial.println("[SYS] Serial cmds: m0..m10 (mood), b (blink), s (antenna shock), c (cal touch), i (info)");
+  Serial.println("[SYS] Serial cmds: m0..m10 (mood), n (next), b (blink), s (shock), i (info)");
 }
 
 void loop() {
   uint32_t nowMs = millis();
   if (gApActive) dnsServer.processNextRequest();
   server.handleClient();
-  pollAntennaTouch(nowMs);
+  pollTTP223(nowMs);
   handleSerialCommands();
 
-  // Periodic health telemetry every 10s
   static uint32_t lastLogMs = 0;
   if (nowMs - lastLogMs >= 10000) {
     lastLogMs = nowMs;
-    Serial.printf("[STAT] FPS=%.1f | Mood=%s | Touch=%u/%u | FreeHeap=%u KB\n",
+    Serial.printf("[STAT] FPS=%.1f | Mood=%s | TTP223=%s | FreeHeap=%u KB\n",
                   gState.currentFps, MOOD_PRESETS[gState.mood].name,
-                  gState.touchLastVal, gState.touchBaseline, ESP.getFreeHeap() / 1024);
+                  gState.touchPressedNow ? "TOUCHED" : "idle",
+                  ESP.getFreeHeap() / 1024);
   }
   delay(2);
 }

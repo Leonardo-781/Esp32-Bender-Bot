@@ -18,12 +18,19 @@ enum BenderMood : uint8_t {
   MOOD_COUNT
 };
 
+// Touch action behavior for TTP223 on GPIO 32
+enum TouchActionMode : uint8_t {
+  TOUCH_MODE_BOTH = 0,       // Quick tap = Next mood, Long hold (>=0.7s) = Electric shock!
+  TOUCH_MODE_NEXT_ONLY = 1,  // Always cycle to next mood
+  TOUCH_MODE_SHOCK_ONLY = 2  // Always electric shock + angry
+};
+
 struct MoodPreset {
   const char* id;
   const char* name;
   float topL, topR;       // Upper eyelid fraction [0..0.60]
   float botL, botR;       // Lower eyelid fraction [0..0.52]
-  float tiltL, tiltR;     // Eyelid slope (tan of angle, e.g. +0.26 = angry inward)
+  float tiltL, tiltR;     // Eyelid slope
   float pupilSize;        // Square pupil width in px
   float jitter;           // Micro-shake amplitude in px
   uint8_t r, g, b;        // Base sclera RGB color
@@ -45,32 +52,32 @@ static const MoodPreset MOOD_PRESETS[MOOD_COUNT] = {
 };
 
 struct BenderState {
-  // User-controlled targets (written by Core 0 Web/Touch/Serial, read by Core 1 Renderer)
+  // User-controlled targets (Core 0 -> Core 1)
   BenderMood mood = MOOD_NORMAL;
   BenderMood prevMoodBeforeShock = MOOD_NORMAL;
   bool autoGaze = true;
   bool autoMood = false;
-  float manualGazeX = 0.0f;     // [-1..1]
-  float manualGazeY = 0.0f;     // [-1..1]
+  float manualGazeX = 0.0f;
+  float manualGazeY = 0.0f;
   bool blinkRequested = false;
-  float shockTimer = 0.0f;      // > 0 during antenna shock glitch + angry recovery
-  uint16_t eqBpm = 122;         // Equalizer tempo [70..180]
+  float shockTimer = 0.0f;
+  uint16_t eqBpm = 122;
 
-  // Display calibration (persisted in NVS Preferences)
-  uint8_t rotLeft = 0;          // 0..3 (0, 90, 180, 270 deg)
-  uint8_t rotRight = 0;         // 0..3
-  bool invertColors = true;     // GC9A01 IPS default is true
-  bool swapEyes = false;        // Swap left/right CS assignment in software
+  // Display calibration (persisted in NVS)
+  uint8_t rotLeft = 0;
+  uint8_t rotRight = 0;
+  bool invertColors = true;
+  bool swapEyes = false;
+  bool fastSpi = true;            // true = 40 MHz Turbo, false = 24 MHz Safe
   bool displayConfigDirty = false;
 
-  // Antenna touch telemetry & config
+  // TTP223 Digital Touch Sensor on GPIO 32 (persisted in NVS)
   bool touchEnabled = true;
-  uint16_t touchBaseline = 60;
-  uint16_t touchLastVal = 60;
-  uint8_t touchSensitivity = 35; // % drop below baseline required to trigger (15..60)
-  bool touchRecalRequested = false;
+  bool touchActiveLow = false;    // Default TTP223 outputs HIGH when touched
+  uint8_t touchActionMode = TOUCH_MODE_BOTH;
+  bool touchPressedNow = false;
 
-  // Runtime telemetry (written by Core 1)
+  // Telemetry (Core 1 -> Core 0)
   float currentFps = 0.0f;
   uint32_t frameCount = 0;
 
@@ -85,7 +92,7 @@ struct BenderState {
   float colR = 247.0f, colG = 236.0f, colB = 138.0f;
 
   float blink = 0.0f;
-  uint8_t blinkPhase = 0;       // 0=idle, 1=closing, 2=opening
+  uint8_t blinkPhase = 0;
   bool doubleBlinkPending = false;
   uint32_t nextBlinkMs = 2600;
   uint32_t nextSaccadeMs = 1400;
@@ -104,10 +111,6 @@ inline float lerpf(float a, float b, float t) {
   return a + (b - a) * t;
 }
 
-// Audio event hook (ready for DFPlayer Mini / MAX98357A later!)
 inline void benderOnAudioEvent(const char* eventName) {
   (void)eventName;
-  // When ENABLE_DFPLAYER or ENABLE_I2S_AUDIO is enabled in config.h,
-  // map events ("boot", "antenna_shock", "angry", "drunk", "fire", "money", "terminator")
-  // to MP3 track numbers here!
 }
