@@ -3,6 +3,14 @@
 *.zip
 pecas/
 
+# Áudios locais do usuário (conversor cria localmente e copia para o cartão SD)
+audios_mp3/*.mp3
+audios_mp3/*.m4a
+audios_mp3/*.wav
+audios_mp3/*.ogg
+audios_mp3/*.wma
+audios_wav_prontos/
+
 # Arquivos de build e sistema
 build/
 .pio/

@@ -1,13 +1,11 @@
 // =========================================================================
-// BENDER ANIMATED EYES v2.0 TURBO - ESP32 DevKit v1 + 2x GC9A01 1.28" 240x240
+// BENDER ANIMATED EYES v2.5 TURBO + AUDIO - ESP32 DevKit v1
 // Features:
-//   - Dual-Core FreeRTOS (Core 1: Turbo 40MHz Dirty-Strip Engine | Core 0: Wi-Fi + TTP223)
-//   - 11 Authentic Futurama Bender Expressions (including Fire/Cigar & Music Equalizer)
-//   - TTP223 Digital Touch Sensor on GPIO 32:
-//       * Quick Tap  -> Cycle to Next Expression (all 11 moods!)
-//       * Long Hold (>= 0.7s) -> Electric Shock Glitch + Angry!
-//   - Built-in offline Mobile Web Control Panel (AP "Bender-WiFi" + optional Home Wi-Fi)
-//   - Persistent NVS calibration (L/R rotation, color invert, eye swap, 40/24 MHz SPI, TTP223)
+//   - Core 1: Turbo 40MHz Dirty-Strip GC9A01 Dual-Eye Engine (~60 FPS)
+//   - Core 0: MAX98357A I2S + HSPI MicroSD WAV Player + Built-in Synth
+//   - Core 0: Wi-Fi Offline Control Panel + Dual-Mode Touch on GPIO 32:
+//       * Native Capacitive Wire (touchRead 32) OR Digital TTP223 ISR
+//       * Quick Tap -> Next Expression | Long Hold (>=0.85s) -> Electric Shock!
 // =========================================================================
 
 #include <Arduino.h>
@@ -19,17 +17,23 @@
 #include "config.h"
 #include "bender_state.h"
 #include "eye_renderer.h"
+#include "audio_sd.h"
 #include "web_ui.h"
 
 BenderState gState;
 SemaphoreHandle_t gStateMutex = nullptr;
 BenderEyeRenderer renderer;
+BenderAudioSD audioSys;
 WebServer server(80);
 DNSServer dnsServer;
 Preferences prefs;
 
 static String gStaIp = "";
 static bool gApActive = false;
+
+void benderOnAudioEvent(const char* eventName) {
+  audioSys.playEvent(eventName);
+}
 
 // =========================================================================
 // PERSISTENT SETTINGS (NVS FLASH)
@@ -42,10 +46,15 @@ void loadSettings() {
   gState.swapEyes        = prefs.getBool("swap", false);
   gState.fastSpi         = prefs.getBool("fast", true);
   gState.touchEnabled    = prefs.getBool("tEn", true);
+  gState.touchCapacitive = prefs.getBool("tCap", true);   // Default: direct copper wire on GPIO 32!
   gState.touchActiveLow  = prefs.getBool("tLow", false);
   gState.touchActionMode = prefs.getUChar("tMode", TOUCH_MODE_BOTH);
+  gState.touchCapSens    = (uint8_t)clampf(prefs.getUChar("tSens", 78), 55, 92);
   if (gState.touchActionMode > TOUCH_MODE_SHOCK_ONLY) gState.touchActionMode = TOUCH_MODE_BOTH;
   gState.eqBpm           = (uint16_t)clampf(prefs.getUShort("bpm", 122), 70, 180);
+  gState.audioEnabled    = prefs.getBool("aEn", true);
+  gState.autoTalk        = prefs.getBool("aTalk", false);
+  gState.audioVolume     = (uint8_t)clampf(prefs.getUChar("aVol", 90), 0, 100);
   prefs.end();
 }
 
@@ -62,15 +71,28 @@ void saveDisplaySettings() {
 void saveTouchSettings() {
   prefs.begin("bender", false);
   prefs.putBool("tEn", gState.touchEnabled);
+  prefs.putBool("tCap", gState.touchCapacitive);
   prefs.putBool("tLow", gState.touchActiveLow);
   prefs.putUChar("tMode", gState.touchActionMode);
+  prefs.putUChar("tSens", gState.touchCapSens);
+  prefs.end();
+}
+
+void saveAudioSettings() {
+  prefs.begin("bender", false);
+  prefs.putBool("aEn", gState.audioEnabled);
+  prefs.putBool("aTalk", gState.autoTalk);
+  prefs.putUChar("aVol", gState.audioVolume);
   prefs.end();
 }
 
 // =========================================================================
-// TTP223 DIGITAL TOUCH SENSOR (GPIO 32) - HARDWARE INTERRUPT (NEVER MISSES A TAP!)
+// DUAL-MODE ANTENNA TOUCH ON GPIO 32:
+//   Mode A: Native ESP32 Capacitive Wire (touchRead(32) + Auto-Calibration)
+//   Mode B: Digital TTP223 Module (IRAM_ATTR Hardware Interrupt)
 // Quick Tap (< 850ms) -> Next Mood | Long Hold (>= 850ms) -> Electric Shock!
 // =========================================================================
+static bool              gIsrAttached    = false;
 static volatile bool     gIsrActiveLow   = false;
 static volatile bool     gIsrPressed     = false;
 static volatile bool     gIsrLongHandled = false;
@@ -79,9 +101,18 @@ static volatile uint32_t gIsrLastEdgeMs  = 0;
 static volatile uint8_t  gIsrTapQueue    = 0;
 static volatile uint8_t  gIsrPressQueue  = 0;
 
+// Capacitive filter state
+static float    gCapBaseline     = 60.0f;
+static bool     gCapPressed      = false;
+static bool     gCapLongHandled  = false;
+static uint32_t gCapPressMs      = 0;
+static uint32_t gCapLastSampleMs = 0;
+static uint8_t  gCapHitCount     = 0;
+static uint8_t  gCapRelCount     = 0;
+
 void IRAM_ATTR ttp223ISR() {
   uint32_t now = (uint32_t)(esp_timer_get_time() / 1000ULL);
-  if (now - gIsrLastEdgeMs < 18) return; // fast hardware glitch filter
+  if (now - gIsrLastEdgeMs < 18) return;
   gIsrLastEdgeMs = now;
 
   bool rawHigh = (digitalRead(PIN_ANTENNA_TOUCH) == HIGH);
@@ -101,26 +132,59 @@ void IRAM_ATTR ttp223ISR() {
   }
 }
 
+void calibrateCapacitiveBaseline() {
+  uint32_t sum = 0;
+  int valid = 0;
+  for (int i = 0; i < 24; i++) {
+    uint16_t v = touchRead(PIN_ANTENNA_TOUCH);
+    if (v > 0 && v < 4095) { sum += v; valid++; }
+    delay(6);
+  }
+  gCapBaseline = (valid > 0) ? ((float)sum / (float)valid) : 60.0f;
+  gCapPressed = false;
+  gCapLongHandled = false;
+  gCapHitCount = 0;
+  gCapRelCount = 0;
+  if (gStateMutex && xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(15)) == pdTRUE) {
+    gState.touchCapBase = (uint16_t)(gCapBaseline + 0.5f);
+    gState.touchCapRaw  = gState.touchCapBase;
+    gState.touchPressedNow = false;
+    xSemaphoreGive(gStateMutex);
+  }
+  Serial.printf("[TOUCH] Capacitive wire calibrated on GPIO %d: baseline=%.1f (trigger < %.1f)\n",
+                PIN_ANTENNA_TOUCH, gCapBaseline, gCapBaseline * (gState.touchCapSens / 100.0f));
+}
+
 void setupTouchSensor() {
-  detachInterrupt(digitalPinToInterrupt(PIN_ANTENNA_TOUCH));
-  gIsrActiveLow = gState.touchActiveLow;
-  pinMode(PIN_ANTENNA_TOUCH, gState.touchActiveLow ? INPUT_PULLUP : INPUT_PULLDOWN);
-  delay(5);
-  bool rawHigh = (digitalRead(PIN_ANTENNA_TOUCH) == HIGH);
-  gIsrPressed     = gIsrActiveLow ? !rawHigh : rawHigh;
-  gIsrLongHandled = gIsrPressed;
-  gIsrTapQueue    = 0;
-  gIsrPressQueue  = 0;
-  attachInterrupt(digitalPinToInterrupt(PIN_ANTENNA_TOUCH), ttp223ISR, CHANGE);
-  Serial.printf("[TOUCH] TTP223 ISR ready on GPIO %d (%s, initial=%s)\n",
-                PIN_ANTENNA_TOUCH, gState.touchActiveLow ? "Active-LOW" : "Active-HIGH",
-                gIsrPressed ? "PRESSED" : "idle");
+  if (gIsrAttached) {
+    detachInterrupt(digitalPinToInterrupt(PIN_ANTENNA_TOUCH));
+    gIsrAttached = false;
+  }
+
+  if (gState.touchCapacitive) {
+    // Native ESP32 capacitive touch (do NOT set pinMode digital!)
+    calibrateCapacitiveBaseline();
+  } else {
+    gIsrActiveLow = gState.touchActiveLow;
+    pinMode(PIN_ANTENNA_TOUCH, gState.touchActiveLow ? INPUT_PULLUP : INPUT_PULLDOWN);
+    delay(5);
+    bool rawHigh = (digitalRead(PIN_ANTENNA_TOUCH) == HIGH);
+    gIsrPressed     = gIsrActiveLow ? !rawHigh : rawHigh;
+    gIsrLongHandled = gIsrPressed;
+    gIsrTapQueue    = 0;
+    gIsrPressQueue  = 0;
+    attachInterrupt(digitalPinToInterrupt(PIN_ANTENNA_TOUCH), ttp223ISR, CHANGE);
+    gIsrAttached = true;
+    Serial.printf("[TOUCH] TTP223 ISR ready on GPIO %d (%s, initial=%s)\n",
+                  PIN_ANTENNA_TOUCH, gState.touchActiveLow ? "Active-LOW" : "Active-HIGH",
+                  gIsrPressed ? "PRESSED" : "idle");
+  }
 }
 
 void triggerAntennaShock() {
   if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
     if (gState.shockTimer <= 0.0f) gState.prevMoodBeforeShock = gState.mood;
-    gState.shockTimer = 1.80f; // 0.35s electric glitch + 1.45s angry glare
+    gState.shockTimer = 1.80f;
     xSemaphoreGive(gStateMutex);
   }
   benderOnAudioEvent("antenna_shock");
@@ -141,11 +205,95 @@ void cycleNextMood() {
                 MOOD_PRESETS[nextM].name, nextM, MOOD_COUNT - 1);
 }
 
-void pollTTP223(uint32_t nowMs) {
+void pollTouchSensor(uint32_t nowMs) {
   bool enabled = true;
+  bool useCap  = true;
   uint8_t mode = TOUCH_MODE_BOTH;
+  uint8_t sens = 78;
 
-  // Snapshot ISR flags atomically
+  if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+    enabled = gState.touchEnabled;
+    useCap  = gState.touchCapacitive;
+    mode    = gState.touchActionMode;
+    sens    = gState.touchCapSens;
+    xSemaphoreGive(gStateMutex);
+  }
+
+  if (!enabled) return;
+
+  if (useCap) {
+    // Sample capacitive antenna every 15 ms (~66 Hz) with median-of-3 spike rejection!
+    if (nowMs - gCapLastSampleMs < 15) return;
+    gCapLastSampleMs = nowMs;
+
+    uint16_t a = touchRead(PIN_ANTENNA_TOUCH);
+    uint16_t b = touchRead(PIN_ANTENNA_TOUCH);
+    uint16_t c = touchRead(PIN_ANTENNA_TOUCH);
+    uint16_t raw = (a > b) ? ((b > c) ? b : ((a > c) ? c : a))
+                           : ((a > c) ? a : ((b > c) ? c : b));
+
+    // Proportional hysteresis (~4% of baseline -> rock-solid on both low and ~1620 ESP-IDF 5.5 baselines!)
+    float minDrop = max(5.0f, gCapBaseline * 0.04f);
+    float pressTh = gCapBaseline * ((float)sens / 100.0f);
+    if (pressTh > gCapBaseline - minDrop) pressTh = gCapBaseline - minDrop;
+    if (pressTh < 4.0f) pressTh = 4.0f;
+    float hyst  = max(3.5f, gCapBaseline * 0.04f);
+    float relTh = pressTh + hyst;
+    if (relTh > gCapBaseline - (minDrop * 0.45f)) relTh = gCapBaseline - (minDrop * 0.45f);
+
+    if (!gCapPressed) {
+      if ((float)raw < pressTh) {
+        if (++gCapHitCount >= 2) {
+          gCapPressed = true;
+          gCapLongHandled = false;
+          gCapPressMs = nowMs;
+          gCapHitCount = 0;
+          gCapRelCount = 0;
+          if (mode == TOUCH_MODE_NEXT_ONLY) {
+            gCapLongHandled = true;
+            cycleNextMood();
+          } else if (mode == TOUCH_MODE_SHOCK_ONLY) {
+            gCapLongHandled = true;
+            triggerAntennaShock();
+          }
+        }
+      } else {
+        gCapHitCount = 0;
+        // Slow environmental drift tracking only when safely idle
+        float driftLim = max(12.0f, gCapBaseline * 0.03f);
+        if (raw > 5 && fabsf((float)raw - gCapBaseline) < driftLim) {
+          gCapBaseline = gCapBaseline * 0.994f + (float)raw * 0.006f;
+        }
+      }
+    } else {
+      if ((float)raw >= relTh) {
+        if (++gCapRelCount >= 2) {
+          gCapPressed = false;
+          gCapRelCount = 0;
+          uint32_t held = nowMs - gCapPressMs;
+          if (mode == TOUCH_MODE_BOTH && !gCapLongHandled && held >= 20 && held < TOUCH_LONG_PRESS_MS) {
+            cycleNextMood();
+          }
+        }
+      } else {
+        gCapRelCount = 0;
+        if (mode == TOUCH_MODE_BOTH && !gCapLongHandled && (nowMs - gCapPressMs) >= TOUCH_LONG_PRESS_MS) {
+          gCapLongHandled = true;
+          triggerAntennaShock();
+        }
+      }
+    }
+
+    if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+      gState.touchCapRaw     = raw;
+      gState.touchCapBase    = (uint16_t)(gCapBaseline + 0.5f);
+      gState.touchPressedNow = gCapPressed;
+      xSemaphoreGive(gStateMutex);
+    }
+    return;
+  }
+
+  // ---- DIGITAL TTP223 ISR MODE ----
   noInterrupts();
   bool     pressed    = gIsrPressed;
   bool     longDone   = gIsrLongHandled;
@@ -155,41 +303,29 @@ void pollTTP223(uint32_t nowMs) {
   interrupts();
 
   if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
-    enabled = gState.touchEnabled;
-    mode    = gState.touchActionMode;
     gState.touchPressedNow = pressed;
     xSemaphoreGive(gStateMutex);
   }
-
-  if (!enabled) return;
 
   if (mode == TOUCH_MODE_NEXT_ONLY) {
     if (presses > 0) cycleNextMood();
     return;
   }
-
   if (mode == TOUCH_MODE_SHOCK_ONLY) {
     if (presses > 0) triggerAntennaShock();
     return;
   }
-
-  // TOUCH_MODE_BOTH: Quick tap -> Next Mood | Hold >= 850ms -> Electric Shock!
   if (taps > 0) {
     cycleNextMood();
   }
-
-  // Also check if held continuously >= TOUCH_LONG_PRESS_MS (sync with real pin level)
   if (pressed && !longDone) {
     bool rawHigh = (digitalRead(PIN_ANTENNA_TOUCH) == HIGH);
     bool stillPressed = gIsrActiveLow ? !rawHigh : rawHigh;
     if (!stillPressed) {
-      // Missed falling edge recovery: treat as quick tap!
       noInterrupts();
       gIsrPressed = false;
       interrupts();
-      if ((nowMs - pressStart) < TOUCH_LONG_PRESS_MS) {
-        cycleNextMood();
-      }
+      if ((nowMs - pressStart) < TOUCH_LONG_PRESS_MS) cycleNextMood();
     } else if ((nowMs - pressStart) >= TOUCH_LONG_PRESS_MS) {
       noInterrupts();
       gIsrLongHandled = true;
@@ -361,7 +497,7 @@ String buildStatusJson() {
     xSemaphoreGive(gStateMutex);
   }
   String j;
-  j.reserve(300);
+  j.reserve(460);
   j += "{\"mood\":";       j += (int)s.mood;
   j += ",\"moodName\":\""; j += MOOD_PRESETS[s.mood].name;
   j += "\",\"autoGaze\":"; j += s.autoGaze ? 1 : 0;
@@ -373,9 +509,20 @@ String buildStatusJson() {
   j += ",\"swap\":";       j += s.swapEyes ? 1 : 0;
   j += ",\"fast\":";       j += s.fastSpi ? 1 : 0;
   j += ",\"touchEn\":";    j += s.touchEnabled ? 1 : 0;
+  j += ",\"touchCap\":";   j += s.touchCapacitive ? 1 : 0;
   j += ",\"touchLow\":";   j += s.touchActiveLow ? 1 : 0;
   j += ",\"touchMode\":";  j += (int)s.touchActionMode;
+  j += ",\"touchSens\":";  j += (int)s.touchCapSens;
   j += ",\"touchNow\":";   j += s.touchPressedNow ? 1 : 0;
+  j += ",\"capRaw\":";     j += s.touchCapRaw;
+  j += ",\"capBase\":";    j += s.touchCapBase;
+  j += ",\"audEn\":";      j += s.audioEnabled ? 1 : 0;
+  j += ",\"talk\":";       j += s.autoTalk ? 1 : 0;
+  j += ",\"vol\":";        j += (int)s.audioVolume;
+  j += ",\"i2sOk\":";      j += s.i2sReady ? 1 : 0;
+  j += ",\"sdOk\":";       j += s.sdReady ? 1 : 0;
+  j += ",\"sdMb\":";       j += (unsigned long)s.sdSizeMB;
+  j += ",\"wavCnt\":";     j += s.sdWavCount;
   j += ",\"fps\":";        j += String(s.currentFps, 1);
   j += ",\"heap\":";       j += (ESP.getFreeHeap() / 1024);
   j += ",\"staIp\":\"";    j += gStaIp;
@@ -473,19 +620,46 @@ void setupWebServer() {
   });
 
   server.on("/api/touch", HTTP_GET, []() {
-    bool lowChanged = false;
+    bool reinit = false;
+    bool calReq = false;
     if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(15)) == pdTRUE) {
       if (server.hasArg("en"))   gState.touchEnabled = server.arg("en").toInt() != 0;
-      if (server.hasArg("low"))  { gState.touchActiveLow = server.arg("low").toInt() != 0; lowChanged = true; }
+      if (server.hasArg("cap"))  { gState.touchCapacitive = server.arg("cap").toInt() != 0; reinit = true; }
+      if (server.hasArg("low"))  { gState.touchActiveLow = server.arg("low").toInt() != 0; reinit = true; }
+      if (server.hasArg("sens")) gState.touchCapSens = (uint8_t)clampf(server.arg("sens").toInt(), 55, 92);
+      if (server.hasArg("cal"))  calReq = true;
       if (server.hasArg("mode")) {
         int md = server.arg("mode").toInt();
         if (md >= 0 && md <= TOUCH_MODE_SHOCK_ONLY) gState.touchActionMode = (uint8_t)md;
       }
       xSemaphoreGive(gStateMutex);
     }
-    if (lowChanged) setupTouchSensor();
+    if (reinit) setupTouchSensor();
+    else if (calReq && gState.touchCapacitive) calibrateCapacitiveBaseline();
     saveTouchSettings();
     server.send(200, "application/json", "{\"ok\":1}");
+  });
+
+  server.on("/api/audio", HTTP_GET, []() {
+    bool changed = false;
+    if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(15)) == pdTRUE) {
+      if (server.hasArg("en"))   { gState.audioEnabled = server.arg("en").toInt() != 0; changed = true; }
+      if (server.hasArg("talk")) { gState.autoTalk     = server.arg("talk").toInt() != 0; changed = true; }
+      if (server.hasArg("vol"))  { gState.audioVolume  = (uint8_t)clampf(server.arg("vol").toInt(), 0, 100); changed = true; }
+      xSemaphoreGive(gStateMutex);
+    }
+    if (changed) saveAudioSettings();
+    if (server.hasArg("stop"))   audioSys.stop();
+    if (server.hasArg("test"))   audioSys.playEvent("test");
+    if (server.hasArg("rand"))   audioSys.playRandom();
+    if (server.hasArg("rescan")) audioSys.mountSD();
+    if (server.hasArg("diag"))   audioSys.requestDiagnostic();
+    if (server.hasArg("play"))   audioSys.playFile(server.arg("play").c_str());
+    server.send(200, "application/json", "{\"ok\":1}");
+  });
+
+  server.on("/api/wavs", HTTP_GET, []() {
+    server.send(200, "application/json", audioSys.getWavListJson());
   });
 
   server.on("/api/wifi", HTTP_GET, []() {
@@ -518,6 +692,7 @@ void setupWiFi() {
 
   WiFi.mode(savedSsid.length() > 0 ? WIFI_AP_STA : WIFI_AP);
   WiFi.softAP(AP_SSID, AP_PASS);
+  WiFi.setTxPower(WIFI_POWER_15dBm); // Reduces RF/power-rail buzz into MAX98357A while keeping full room range!
   gApActive = true;
 
   IPAddress apIp = WiFi.softAPIP();
@@ -556,6 +731,32 @@ void handleSerialCommands() {
     triggerAntennaShock();
   } else if (cmd == "i") {
     Serial.println(buildStatusJson());
+  } else if (cmd == "c") {
+    if (gState.touchCapacitive) calibrateCapacitiveBaseline();
+    else Serial.println("[TOUCH] Modo TTP223 digital ativo (calibracao e apenas para modo capacitivo)");
+  } else if (cmd == "t") {
+    Serial.printf("[TOUCH] mode=%s | raw=%u | base=%u | sens=%u%% | pressed=%d\n",
+                  gState.touchCapacitive ? "CAPACITIVO" : "TTP223",
+                  gState.touchCapRaw, gState.touchCapBase, gState.touchCapSens,
+                  gState.touchPressedNow ? 1 : 0);
+  } else if (cmd == "a") {
+    audioSys.playEvent("test");
+  } else if (cmd == "r") {
+    audioSys.playRandom();
+  } else if (cmd == "d") {
+    audioSys.requestDiagnostic();
+  } else if (cmd == "sd") {
+    audioSys.mountSD();
+    Serial.printf("[SD] WAVs: %s\n", audioSys.getWavListJson().c_str());
+  } else if (cmd.startsWith("p ")) {
+    String path = cmd.substring(2);
+    path.trim();
+    audioSys.playFile(path.c_str());
+  } else if (cmd.startsWith("v")) {
+    uint8_t v = (uint8_t)clampf(cmd.substring(1).toInt(), 0, 100);
+    gState.audioVolume = v;
+    saveAudioSettings();
+    Serial.printf("[AUDIO] Volume = %u%%\n", v);
   } else if (cmd.startsWith("m")) {
     int m = cmd.substring(1).toInt();
     if (m >= 0 && m < MOOD_COUNT) {
@@ -564,6 +765,7 @@ void handleSerialCommands() {
         gState.shockTimer = 0.0f;
         xSemaphoreGive(gStateMutex);
       }
+      benderOnAudioEvent(MOOD_PRESETS[m].id);
       Serial.printf("[SERIAL] Mood -> %s (%d)\n", MOOD_PRESETS[m].name, m);
     }
   }
@@ -573,7 +775,7 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.println("\n=============================================");
-  Serial.println("  BENDER EYES v2.0 TURBO - ESP32 DevKit v1");
+  Serial.println("  BENDER EYES v2.5 TURBO + AUDIO + MICROSD");
   Serial.println("=============================================");
 
   gStateMutex = xSemaphoreCreateMutex();
@@ -589,6 +791,7 @@ void setup() {
                   (gState.fastSpi ? TFT_SPI_FAST_HZ : TFT_SPI_SAFE_HZ) / 1000000);
   }
 
+  audioSys.begin();
   setupWiFi();
   setupWebServer();
 
@@ -596,22 +799,31 @@ void setup() {
 
   benderOnAudioEvent("boot");
   Serial.printf("[SYS] Ready! Free Heap: %u KB\n", ESP.getFreeHeap() / 1024);
-  Serial.println("[SYS] Serial cmds: m0..m10 (mood), n (next), b (blink), s (shock), i (info)");
+  Serial.println("[SYS] Serial cmds: m0..m10, n, b, s, i, t (touch), c (cal), a (test audio), d (diag SD+I2S), sd, v0..100");
 }
 
 void loop() {
   uint32_t nowMs = millis();
   if (gApActive) dnsServer.processNextRequest();
   server.handleClient();
-  pollTTP223(nowMs);
+  pollTouchSensor(nowMs);
   handleSerialCommands();
+
+  // Optional "Bender Tagarela" (Auto-Talk): plays a random SD phrase every 20..38s when idle!
+  static uint32_t nextAutoTalkMs = 22000;
+  if (gState.autoTalk && gState.audioEnabled && !gState.audioPlaying && nowMs >= nextAutoTalkMs) {
+    nextAutoTalkMs = nowMs + 20000 + (esp_random() % 18000);
+    audioSys.playRandom();
+  }
 
   static uint32_t lastLogMs = 0;
   if (nowMs - lastLogMs >= 10000) {
     lastLogMs = nowMs;
-    Serial.printf("[STAT] FPS=%.1f | Mood=%s | TTP223=%s | FreeHeap=%u KB\n",
+    Serial.printf("[STAT] FPS=%.1f | Mood=%s | Touch=%s(%u/%u) | SD=%s | Heap=%u KB\n",
                   gState.currentFps, MOOD_PRESETS[gState.mood].name,
                   gState.touchPressedNow ? "TOUCHED" : "idle",
+                  gState.touchCapRaw, gState.touchCapBase,
+                  gState.sdReady ? "OK" : "OFF",
                   ESP.getFreeHeap() / 1024);
   }
   delay(2);

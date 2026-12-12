@@ -20,21 +20,29 @@
 #define TFT_SPI_FAST_HZ   40000000
 #define TFT_SPI_SAFE_HZ   24000000
 
-// Digital Touch Sensor Module (TTP223: VCC=3V3, GND=GND, I/O -> GPIO 32)
+// Antenna Touch on GPIO 32 (supports BOTH native ESP32 capacitive wire AND digital TTP223!)
 #define PIN_ANTENNA_TOUCH   32
 #define TOUCH_LONG_PRESS_MS 850 // Hold >= 0.85s -> Electric Shock + Angry; quick tap -> Next Mood!
 
 // ============================================================
-// OPTIONAL AUDIO HARDWARE (Ready to plug in later!)
+// AUDIO HARDWARE: MAX98357A (I2S) + MICROSD READER (HSPI)
 // ============================================================
-#define ENABLE_DFPLAYER   0    // DFPlayer Mini via UART2 (RX2=16, TX2=17)
-#define PIN_DF_RX         16
-#define PIN_DF_TX         17
+#define ENABLE_I2S_AUDIO    1   // MAX98357A I2S Amplifier (DMA on Core 0)
+#define PIN_I2S_BCLK        26  // D26 -> MAX98357A BCLK
+#define PIN_I2S_LRC         25  // D25 -> MAX98357A LRC
+#define PIN_I2S_DIN         27  // D27 -> MAX98357A DIN
 
-#define ENABLE_I2S_AUDIO  0    // MAX98357A I2S Amplifier
-#define PIN_I2S_BCLK      26
-#define PIN_I2S_LRC       25
-#define PIN_I2S_DIN       27
+#define ENABLE_SD_AUDIO     1   // MicroSD Reader on separate HSPI bus (100% boot-safe, avoids GPIO 12!)
+#define PIN_SD_SCK          14  // D14 -> MicroSD SCK / CLK
+#define PIN_SD_MOSI         13  // D13 -> MicroSD MOSI / DI
+#define PIN_SD_MISO         16  // RX2 (GPIO 16) -> MicroSD MISO / DO
+#define PIN_SD_CS           17  // TX2 (GPIO 17) -> MicroSD CS
+#define SD_SPI_HZ           10000000
+#define SD_SPI_SAFE_HZ      4000000
+
+#define ENABLE_DFPLAYER     0   // Legacy option (disabled when using MAX98357A + MicroSD)
+#define PIN_DF_RX           16
+#define PIN_DF_TX           17
 
 // ============================================================
 // WI-FI ACCESS POINT DEFAULTS

@@ -71,11 +71,26 @@ struct BenderState {
   bool fastSpi = true;            // true = 40 MHz Turbo, false = 24 MHz Safe
   bool displayConfigDirty = false;
 
-  // TTP223 Digital Touch Sensor on GPIO 32 (persisted in NVS)
+  // Antenna Touch on GPIO 32 (persisted in NVS - supports Capacitive Wire OR Digital TTP223!)
   bool touchEnabled = true;
-  bool touchActiveLow = false;    // Default TTP223 outputs HIGH when touched
+  bool touchCapacitive = true;    // true = bare/enameled copper wire (touchRead 32); false = TTP223 module
+  bool touchActiveLow = false;    // Used only in TTP223 digital mode
   uint8_t touchActionMode = TOUCH_MODE_BOTH;
+  uint8_t touchCapSens = 78;      // Trigger below 78% of baseline (55..92)
   bool touchPressedNow = false;
+  uint16_t touchCapRaw = 0;       // Live capacitive reading
+  uint16_t touchCapBase = 0;      // Calibrated capacitive idle baseline
+
+  // Audio (MAX98357A I2S + HSPI MicroSD)
+  bool audioEnabled = true;
+  bool autoTalk = false;          // Optional "Bender Tagarela" (random phrase every 20-38s)
+  uint8_t audioVolume = 90;       // 0..100% (with software boost + soft-knee limiter!)
+  bool i2sReady = false;
+  bool sdReady = false;
+  uint32_t sdSizeMB = 0;
+  uint16_t sdWavCount = 0;
+  bool audioPlaying = false;
+  float audioLiveLevel = 0.0f;    // Real-time audio energy [0..1] for Audio-Reactive Equalizer!
 
   // Telemetry (Core 1 -> Core 0)
   float currentFps = 0.0f;
@@ -111,6 +126,5 @@ inline float lerpf(float a, float b, float t) {
   return a + (b - a) * t;
 }
 
-inline void benderOnAudioEvent(const char* eventName) {
-  (void)eventName;
-}
+// Implemented in audio_sd.h / BenderEyes.ino
+void benderOnAudioEvent(const char* eventName);

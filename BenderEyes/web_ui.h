@@ -80,7 +80,28 @@ input[type=text],input[type=password],select{background:#0d1117;color:var(--tx);
 </div>
 
 <div class="card">
-  <div class="ct"><span>Telas &amp; Sensor TTP223 (GPIO 32)</span><span id="touchRead" class="small">TTP223: Livre</span></div>
+  <div class="ct"><span>🔊 Áudio (MAX98357A + MicroSD)</span><span id="audSt" class="small">Verificando...</span></div>
+  <div class="ctrl">
+    <label class="sw"><input type="checkbox" id="audEn" checked onchange="saveAud()"> Som Ativo</label>
+    <label class="sw"><input type="checkbox" id="autoTalk" onchange="saveAud()"> 🗣️ Tagarela</label>
+  </div>
+  <div class="ctrl">
+    <span>Volume</span>
+    <input type="range" id="vol" min="0" max="100" value="90" oninput="volVal.textContent=this.value+'%'" onchange="saveAud()">
+    <span id="volVal" style="width:42px;text-align:right">90%</span>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button onclick="api('/api/audio?rand=1')">🎲 Falar</button>
+    <button onclick="api('/api/audio?test=1')">🎵 Testar</button>
+    <button onclick="rescanSd()">🔄 Reler SD</button>
+    <button onclick="api('/api/audio?stop=1')">⏹️ Parar</button>
+  </div>
+  <div id="wavBox" class="row" style="margin-top:8px"></div>
+  <div class="small" style="margin-top:6px">Múltiplas frases aleatórias por modo: <code>angry.wav</code>, <code>angry_1.wav</code>, <code>angry_2.wav</code>... em <code>/bender/</code>!</div>
+</div>
+
+<div class="card">
+  <div class="ct"><span>Telas &amp; Antena Touch (GPIO 32)</span><span id="touchRead" class="small">Touch: Livre</span></div>
   <div class="ctrl">
     <span>Rotação Esq / Dir</span>
     <div style="display:flex;gap:6px">
@@ -94,16 +115,29 @@ input[type=text],input[type=password],select{background:#0d1117;color:var(--tx);
     <label class="sw"><input type="checkbox" id="fastSpi" checked onchange="saveDisp()"> Turbo 40MHz</label>
   </div>
   <div class="ctrl">
-    <span>Ação TTP223</span>
+    <span>Sensor Antena</span>
+    <select id="tCap" onchange="saveTouch()">
+      <option value="1">Fio Capacitivo Direto (ESP32)</option>
+      <option value="0">Módulo TTP223 (Digital)</option>
+    </select>
+  </div>
+  <div class="ctrl">
+    <span>Ação do Toque</span>
     <select id="tMode" onchange="saveTouch()">
       <option value="0">Toque: Próximo | Segurar: Choque</option>
       <option value="1">Sempre Próxima Animação</option>
       <option value="2">Sempre Choque + Bravo</option>
     </select>
   </div>
+  <div class="ctrl" id="capRow">
+    <span>Sensibilidade</span>
+    <input type="range" id="tSens" min="55" max="92" value="78" oninput="tSensVal.textContent=this.value+'%'" onchange="saveTouch()">
+    <span id="tSensVal" style="width:38px;text-align:right">78%</span>
+    <button style="padding:6px 9px;font-size:.75rem" onclick="api('/api/touch?cal=1')">🎯 Calibrar</button>
+  </div>
   <div class="ctrl">
-    <label class="sw"><input type="checkbox" id="touchEn" checked onchange="saveTouch()"> Ativar TTP223</label>
-    <label class="sw"><input type="checkbox" id="touchLow" onchange="saveTouch()"> Invertido (Ativo LOW)</label>
+    <label class="sw"><input type="checkbox" id="touchEn" checked onchange="saveTouch()"> Ativar Antena</label>
+    <label class="sw" id="lowWrap"><input type="checkbox" id="touchLow" onchange="saveTouch()"> TTP223 Invertido</label>
   </div>
 </div>
 
@@ -151,7 +185,32 @@ function saveDisp(){
 }
 
 function saveTouch(){
-  api(`/api/touch?en=${$('touchEn').checked?1:0}&low=${$('touchLow').checked?1:0}&mode=${$('tMode').value}`);
+  const cap=$('tCap').value==='1';
+  $('capRow').style.display=cap?'flex':'none';
+  $('lowWrap').style.display=cap?'none':'flex';
+  api(`/api/touch?en=${$('touchEn').checked?1:0}&cap=${cap?1:0}&low=${$('touchLow').checked?1:0}&mode=${$('tMode').value}&sens=${$('tSens').value}`);
+}
+
+function saveAud(){
+  api(`/api/audio?en=${$('audEn').checked?1:0}&talk=${$('autoTalk').checked?1:0}&vol=${$('vol').value}`);
+}
+
+async function rescanSd(){
+  await api('/api/audio?rescan=1');
+  await loadWavs();
+  pollStatus();
+}
+
+async function runDiag(){
+  await api('/api/audio?diag=1');
+  setTimeout(()=>{loadWavs();pollStatus();},1800);
+}
+
+async function loadWavs(){
+  const list=await api('/api/wavs');
+  const box=$('wavBox');
+  if(!list || !list.length){ box.innerHTML=''; return; }
+  box.innerHTML=list.map(p=>`<button style="flex:0 1 auto;padding:6px 9px;font-size:.75rem" onclick="api('/api/audio?play='+encodeURIComponent('${p}'))">▶ ${p.split('/').pop()}</button>`).join('');
 }
 
 async function saveWifi(){
@@ -195,10 +254,18 @@ async function pollStatus(){
   $('rotL').value=d.rotL; $('rotR').value=d.rotR;
   $('invCol').checked=!!d.inv; $('swapEye').checked=!!d.swap; $('fastSpi').checked=!!d.fast;
   $('touchEn').checked=!!d.touchEn; $('touchLow').checked=!!d.touchLow; $('tMode').value=d.touchMode;
-  $('touchRead').textContent=d.touchNow?'TTP223: TOCADO!':'TTP223: Livre';
+  $('tCap').value=d.touchCap?'1':'0'; $('tSens').value=d.touchSens; $('tSensVal').textContent=d.touchSens+'%';
+  $('capRow').style.display=d.touchCap?'flex':'none';
+  $('lowWrap').style.display=d.touchCap?'none':'flex';
+  $('touchRead').textContent=d.touchCap
+    ?(d.touchNow?`FIO TOCADO! (${d.capRaw}/${d.capBase})`:`Fio: ${d.capRaw} / Base ${d.capBase}`)
+    :(d.touchNow?'TTP223: TOCADO!':'TTP223: Livre');
+  $('audEn').checked=!!d.audEn; $('autoTalk').checked=!!d.talk; $('vol').value=d.vol; $('volVal').textContent=d.vol+'%';
+  $('audSt').textContent=(d.i2sOk?'I2S OK':'I2S OFF')+' • '+(d.sdOk?`SD ${d.sdMb}MB (${d.wavCnt} WAV)`:'Sem SD');
   if(d.staIp && d.staIp.length>3) $('staIp').textContent=`Rede: ${d.staIp}`;
 }
 pollStatus();
+loadWavs();
 setInterval(pollStatus,1500);
 </script>
 </body>

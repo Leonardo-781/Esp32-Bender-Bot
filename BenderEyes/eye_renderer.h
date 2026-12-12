@@ -102,9 +102,10 @@ public:
   uint8_t* lutR = nullptr;
   uint8_t* lutA = nullptr;
 
-  // Per-strip circular horizontal clipping bounds
+  // Per-strip circular horizontal clipping bounds & per-row exact circular chord
   int stripX0[NUM_STRIPS];
   int stripX1[NUM_STRIPS];
+  uint8_t rowHalfW[EYE_HEIGHT]; // Exact radius-118 half-width for branchless inner loops!
 
   // Dirty-strip signature cache [eye 0/1][strip 0..9]
   uint32_t lastStripSig[2][NUM_STRIPS];
@@ -115,6 +116,7 @@ public:
   uint16_t scleraLut[172];
   uint16_t firePal[256];
   uint16_t hypnoPal[256];
+  uint16_t eqSegPal[24];
 
   static constexpr int FIRE_W = 60;
   static constexpr int FIRE_H = 64;
@@ -197,6 +199,32 @@ public:
     SPI.writeBytes((const uint8_t*)swappedPixels, (uint32_t)w * h * 2);
 
     digitalWrite(csPin, HIGH);
+    SPI.endTransaction();
+  }
+
+  // Dual-CS Hardware Broadcast: blasts the same strip to BOTH write-only GC9A01 displays simultaneously (2x FPS!)
+  inline void pushWindowBoth(int x0, int y0, int w, int h, const uint16_t* swappedPixels) {
+    uint16_t x1 = (uint16_t)(x0 + w - 1);
+    uint16_t y1 = (uint16_t)(y0 + h - 1);
+    uint8_t ca[4] = { (uint8_t)(x0 >> 8), (uint8_t)(x0 & 0xFF), (uint8_t)(x1 >> 8), (uint8_t)(x1 & 0xFF) };
+    uint8_t ra[4] = { (uint8_t)(y0 >> 8), (uint8_t)(y0 & 0xFF), (uint8_t)(y1 >> 8), (uint8_t)(y1 & 0xFF) };
+
+    SPI.beginTransaction(SPISettings(activeSpiHz, MSBFIRST, SPI_MODE0));
+    digitalWrite(PIN_TFT_CS_LEFT, LOW);
+    digitalWrite(PIN_TFT_CS_RIGHT, LOW);
+
+    digitalWrite(PIN_TFT_DC, LOW);  SPI.transfer(0x2A);
+    digitalWrite(PIN_TFT_DC, HIGH); SPI.writeBytes(ca, 4);
+
+    digitalWrite(PIN_TFT_DC, LOW);  SPI.transfer(0x2B);
+    digitalWrite(PIN_TFT_DC, HIGH); SPI.writeBytes(ra, 4);
+
+    digitalWrite(PIN_TFT_DC, LOW);  SPI.transfer(0x2C);
+    digitalWrite(PIN_TFT_DC, HIGH);
+    SPI.writeBytes((const uint8_t*)swappedPixels, (uint32_t)w * h * 2);
+
+    digitalWrite(PIN_TFT_CS_LEFT, HIGH);
+    digitalWrite(PIN_TFT_CS_RIGHT, HIGH);
     SPI.endTransaction();
   }
 
@@ -387,6 +415,13 @@ public:
       }
     }
 
+    // Precompute exact per-row circular half-width (r=118) for zero-branch inner loops
+    for (int y = 0; y < EYE_HEIGHT; ++y) {
+      float dy = (y < 120) ? (119.5f - y) : (y - 119.5f);
+      float r2 = 118.0f * 118.0f - dy * dy;
+      rowHalfW[y] = (r2 > 1.0f) ? (uint8_t)min(118, (int)sqrtf(r2)) : 0;
+    }
+
     // Precompute circular horizontal bounding box for each 24px strip (saves ~16% SPI bytes!)
     for (int s = 0; s < NUM_STRIPS; ++s) {
       int y0 = s * STRIP_HEIGHT;
@@ -419,6 +454,17 @@ public:
       hypnoPal[i] = packSwap565((uint8_t)(30 + w1 * 225),
                                 (uint8_t)(12 + w1 * w2 * 235),
                                 (uint8_t)(55 + (1.0f - w1) * 165));
+    }
+
+    // Precompute 24 neon equalizer segment colors (zero float math per bar!)
+    for (int i = 0; i < 24; ++i) {
+      float norm = (float)i / 21.0f;
+      if (norm > 1.0f) norm = 1.0f;
+      uint8_t rr, gg, bb;
+      if (norm < 0.35f)      { float t = norm / 0.35f; rr = 0; gg = (uint8_t)(210 + t * 45); bb = (uint8_t)(240 * (1.0f - t * 0.7f)); }
+      else if (norm < 0.70f) { float t = (norm - 0.35f) / 0.35f; rr = (uint8_t)(t * 255); gg = 255; bb = (uint8_t)(60 * (1.0f - t)); }
+      else                   { float t = (norm - 0.70f) / 0.30f; rr = 255; gg = (uint8_t)(215 * (1.0f - t * 0.85f)); bb = (uint8_t)(t * 145); }
+      eqSegPal[i] = packSwap565(rr, gg, bb);
     }
   }
 
@@ -473,16 +519,27 @@ public:
                      ? expf(-subBeat * 7.5f) : 0.12f;
     float hatEnv   = expf(-sixteenth * 5.0f) * 0.55f;
 
-    eqBeatPulse = lerpf(eqBeatPulse, kickEnv, clampf(dt * 18.0f, 0.0f, 1.0f));
+    float liveAud = gState.audioPlaying ? gState.audioLiveLevel : 0.0f;
+    bool useLive  = (liveAud > 0.025f);
+    float pulseTarget = useLive ? clampf(liveAud * 1.15f, 0.0f, 1.0f) : kickEnv;
+    eqBeatPulse = lerpf(eqBeatPulse, pulseTarget, clampf(dt * 18.0f, 0.0f, 1.0f));
 
     for (int eye = 0; eye < 2; ++eye) {
       float stereoOffset = eye ? 0.85f : 0.0f;
       for (int b = 0; b < EQ_BANDS; ++b) {
         float target = 0.08f;
         float wave = 0.5f + 0.5f * sinf(tSec * (2.6f + b * 0.75f) + b * 1.1f + stereoOffset);
-        if (b <= 2)      target = 0.15f + kickEnv * (0.82f - b * 0.07f) + wave * 0.15f;
-        else if (b <= 6) target = 0.12f + snareEnv * 0.52f + (0.5f + 0.5f * sinf(tSec * bps * 1.5f + b * 0.9f + stereoOffset)) * 0.36f + wave * 0.14f;
-        else             target = 0.08f + hatEnv * 0.62f + wave * 0.28f;
+        if (useLive) {
+          // Real Audio-Reactive spectrum driven by live MicroSD WAV energy!
+          float bandShape = (b <= 2) ? 1.08f : ((b <= 6) ? (0.85f + 0.30f * wave) : (0.55f + 0.45f * wave));
+          target = 0.07f + liveAud * bandShape * (0.78f + 0.22f * sinf(tSec * (9.0f + b * 2.1f) + stereoOffset));
+        } else if (b <= 2) {
+          target = 0.15f + kickEnv * (0.82f - b * 0.07f) + wave * 0.15f;
+        } else if (b <= 6) {
+          target = 0.12f + snareEnv * 0.52f + (0.5f + 0.5f * sinf(tSec * bps * 1.5f + b * 0.9f + stereoOffset)) * 0.36f + wave * 0.14f;
+        } else {
+          target = 0.08f + hatEnv * 0.62f + wave * 0.28f;
+        }
         target = clampf(target, 0.06f, 0.98f);
 
         float rate = (target > eqLevel[eye][b]) ? 24.0f : 7.5f;
@@ -609,32 +666,62 @@ public:
       return;
     }
 
-    // ---- HYPNOTOAD SPIRAL ----
+    // ---- HYPNOTOAD SPIRAL (Branchless Turbo Split-Half Kernel!) ----
     if (mood == MOOD_HYPNO) {
       int dir = isRight ? -1 : 1;
-      int phaseRot = (int)(tSec * 210.0f) * dir;
-      int phaseRad = (int)(tSec * 165.0f);
+      uint8_t phRot = (uint8_t)((int)(tSec * 210.0f) * dir);
+      uint8_t phRad = (uint8_t)((int)(tSec * 165.0f));
+      const uint16_t* pal = hypnoPal;
 
       for (int sy = 0; sy < STRIP_HEIGHT; ++sy) {
         int y = y0 + sy;
+        uint16_t* dst = stripBuf + sy * sw;
+        int hw = rowHalfW[y];
+        if (hw == 0) {
+          memset(dst, 0, sw * 2);
+          continue;
+        }
+        int cx0 = 120 - hw;
+        int cx1 = 119 + hw;
+        if (cx0 > sx0) memset(dst, 0, (cx0 - sx0) * 2);
+        if (cx1 < sx1) memset(dst + (cx1 + 1 - sx0), 0, (sx1 - cx1) * 2);
+
         bool yNeg = (y < 120);
         int ay = yNeg ? (119 - y) : (y - 120);
         const uint8_t* rowR = lutR + ay * 120;
         const uint8_t* rowA = lutA + ay * 120;
-        uint16_t* dst = stripBuf + sy * sw;
 
-        for (int x = sx0; x <= sx1; ++x) {
-          bool xNeg = (x < 120);
-          int ax = xNeg ? (119 - x) : (x - 120);
-          uint8_t r = rowR[ax];
-          if (r >= 119) { dst[x - sx0] = colBlack; continue; }
-          uint8_t qa = rowA[ax];
-          uint8_t ang = (!xNeg) ? (yNeg ? (uint8_t)(255 - qa) : qa)
-                                : (yNeg ? (uint8_t)(128 + qa) : (uint8_t)(127 - qa));
-          uint8_t idx = (uint8_t)((r * 5 - phaseRad) + ((int)ang * 3 + phaseRot));
-          uint16_t c = hypnoPal[idx];
-          if (r > 111) c = darkenSwap565(c, (uint8_t)((119 - r) * 30));
-          dst[x - sx0] = c;
+        int lx0 = max(sx0, cx0);
+        int lx1 = min(sx1, 119);
+        int rx0 = max(sx0, 120);
+        int rx1 = min(sx1, cx1);
+
+        if (yNeg) {
+          uint8_t offL = (uint8_t)(128 + phRot - phRad);
+          uint16_t* pOut = dst + (lx0 - sx0);
+          for (int ax = 119 - lx0, n = lx1 - lx0 + 1; n > 0; --n, --ax) {
+            uint8_t r = rowR[ax], qa = rowA[ax];
+            *pOut++ = pal[(uint8_t)(((r << 2) + r) + ((qa << 1) + qa) + offL)];
+          }
+          uint8_t offR = (uint8_t)(253 + phRot - phRad);
+          pOut = dst + (rx0 - sx0);
+          for (int ax = rx0 - 120, n = rx1 - rx0 + 1; n > 0; --n, ++ax) {
+            uint8_t r = rowR[ax], qa = rowA[ax];
+            *pOut++ = pal[(uint8_t)(((r << 2) + r) - ((qa << 1) + qa) + offR)];
+          }
+        } else {
+          uint8_t offL = (uint8_t)(125 + phRot - phRad);
+          uint16_t* pOut = dst + (lx0 - sx0);
+          for (int ax = 119 - lx0, n = lx1 - lx0 + 1; n > 0; --n, --ax) {
+            uint8_t r = rowR[ax], qa = rowA[ax];
+            *pOut++ = pal[(uint8_t)(((r << 2) + r) - ((qa << 1) + qa) + offL)];
+          }
+          uint8_t offR = (uint8_t)(phRot - phRad);
+          pOut = dst + (rx0 - sx0);
+          for (int ax = rx0 - 120, n = rx1 - rx0 + 1; n > 0; --n, ++ax) {
+            uint8_t r = rowR[ax], qa = rowA[ax];
+            *pOut++ = pal[(uint8_t)(((r << 2) + r) + ((qa << 1) + qa) + offR)];
+          }
         }
       }
       int hs = (int)(22.0f + sinf(tSec * 12.0f) * 8.0f);
@@ -643,7 +730,7 @@ public:
       return;
     }
 
-    // ---- MUSIC / EQUALIZER ----
+    // ---- MUSIC / EQUALIZER (Zero-Float Color LUT Turbo Kernel!) ----
     if (mood == MOOD_EQUALIZER) {
       int eyeIdx = isRight ? 1 : 0;
       uint8_t ringGlow = (uint8_t)(65 + eqBeatPulse * 190);
@@ -670,14 +757,9 @@ public:
           int bh = (int)(eqLevel[eyeIdx][b] * maxBarH);
           int barTopY = baseLineY - bh;
 
-          for (int segY = baseLineY - 6; segY >= barTopY; segY -= 7) {
+          for (int segIdx = 0, segY = baseLineY - 6; segY >= barTopY && segIdx < 24; segY -= 7, ++segIdx) {
             if (segY + 5 <= y0 || segY >= y0 + STRIP_HEIGHT) continue;
-            float norm = (float)(baseLineY - segY) / (float)maxBarH;
-            uint8_t rr, gg, bb;
-            if (norm < 0.35f)      { float t = norm / 0.35f; rr = 0; gg = (uint8_t)(210 + t * 45); bb = (uint8_t)(240 * (1.0f - t * 0.7f)); }
-            else if (norm < 0.70f) { float t = (norm - 0.35f) / 0.35f; rr = (uint8_t)(t * 255); gg = 255; bb = (uint8_t)(60 * (1.0f - t)); }
-            else                   { float t = (norm - 0.70f) / 0.30f; rr = 255; gg = (uint8_t)(215 * (1.0f - t * 0.85f)); bb = (uint8_t)(t * 145); }
-            rawFillRect(bx, segY, barW, 5, sx0, y0, sw, packSwap565(rr, gg, bb));
+            rawFillRect(bx, segY, barW, 5, sx0, y0, sw, eqSegPal[segIdx]);
           }
           int peakY = baseLineY - (int)(eqPeak[eyeIdx][b] * maxBarH) - 4;
           rawFillRect(bx, peakY, barW, 3, sx0, y0, sw, colWhite);
@@ -701,28 +783,31 @@ public:
       return;
     }
 
-    // ---- FIRE / CIGAR MODE ----
+    // ---- FIRE / CIGAR MODE (Branchless Chord Turbo Kernel!) ----
     if (mood == MOOD_FIRE) {
       int xShift = isRight ? 7 : 0;
+      uint16_t cFireDark = packSwap565(135, 92, 34);
+      const uint16_t* fPal = firePal;
       for (int sy = 0; sy < STRIP_HEIGHT; ++sy) {
         int y = y0 + sy;
-        int ay = (y < 120) ? (119 - y) : (y - 120);
-        const uint8_t* rowR = lutR + ay * 120;
         uint16_t* dst = stripBuf + sy * sw;
-        const uint8_t* fRow = fireGrid + ((y * (FIRE_H - 1)) / 239) * FIRE_W;
+        int hw = rowHalfW[y];
+        if (hw == 0) {
+          memset(dst, 0, sw * 2);
+          continue;
+        }
+        int cx0 = max(sx0, 120 - hw);
+        int cx1 = min(sx1, 119 + hw);
+        if (cx0 > sx0) memset(dst, 0, (cx0 - sx0) * 2);
+        if (cx1 < sx1) memset(dst + (cx1 + 1 - sx0), 0, (sx1 - cx1) * 2);
 
-        for (int x = sx0; x <= sx1; ++x) {
-          int ax = (x < 120) ? (119 - x) : (x - 120);
-          uint8_t r = rowR[ax];
-          if (r >= 119) { dst[x - sx0] = colBlack; continue; }
-          uint8_t heat = fRow[((x >> 2) + xShift) % FIRE_W];
-          if (heat > 38) {
-            uint16_t fc = firePal[heat];
-            if (r > 108) fc = darkenSwap565(fc, (uint8_t)((119 - r) * 23));
-            dst[x - sx0] = fc;
-          } else {
-            dst[x - sx0] = darkenSwap565(scleraLut[r], 165);
-          }
+        const uint8_t* fRow = fireGrid + ((y * (FIRE_H - 1)) / 239) * FIRE_W;
+        uint16_t* pOut = dst + (cx0 - sx0);
+        for (int x = cx0; x <= cx1; ++x) {
+          int fx = (x >> 2) + xShift;
+          if (fx >= FIRE_W) fx -= FIRE_W;
+          uint8_t heat = fRow[fx];
+          *pOut++ = (heat > 38) ? fPal[heat] : cFireDark;
         }
       }
       int half = pSz / 2;
@@ -875,6 +960,18 @@ public:
     }
   }
 
+  void renderBothBroadcast(BenderMood mood, float shockTimer, float tSec,
+                           int pCx, int pCy, int pSz, float topFrac, float botFrac, float tilt) {
+    for (int s = 0; s < NUM_STRIPS; ++s) {
+      lastStripSig[0][s] = ++animNonce;
+      lastStripSig[1][s] = animNonce;
+      renderStrip(s, false, mood, shockTimer, tSec, pCx, pCy, pSz, topFrac, botFrac, tilt);
+      int sx0 = stripX0[s];
+      int sw  = stripX1[s] - sx0 + 1;
+      pushWindowBoth(sx0, s * STRIP_HEIGHT, sw, STRIP_HEIGHT, stripBuf);
+    }
+  }
+
   void renderBothEyes(float dt, uint32_t nowMs) {
     float tSec = nowMs * 0.001f;
 
@@ -885,12 +982,14 @@ public:
     bool configDirty = false;
     uint8_t rotL = 0, rotR = 0;
     bool inv = true, fastSpi = true;
+    bool sameRot = true;
 
     if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
       mood       = gState.mood;
       shockTimer = gState.shockTimer;
       bpm        = gState.eqBpm;
       swapEyes   = gState.swapEyes;
+      sameRot    = (gState.rotLeft == gState.rotRight);
       if (gState.displayConfigDirty) {
         configDirty = true;
         rotL    = gState.rotLeft;
@@ -913,6 +1012,22 @@ public:
     const MoodPreset& preset = MOOD_PRESETS[mood];
     float microX = sinf(tSec * 1.3f) * 0.025f;
     float microY = cosf(tSec * 1.7f) * 0.020f;
+
+    // TURBO DUAL-CS BROADCAST for full-screen animated modes (Hypno, Fire, EQ, Shock) -> 2x-3x higher FPS!
+    if (sameRot && (shockTimer > 1.45f || mood == MOOD_HYPNO || mood == MOOD_FIRE || mood == MOOD_EQUALIZER)) {
+      float px = (gState.gazeX + microX) * 42.0f;
+      float py = (gState.gazeY + microY) * 34.0f;
+      if (mood == MOOD_FIRE) {
+        px = sinf(tSec * 0.9f) * 16.0f;
+        py = 14.0f + sinf(tSec * 2.2f) * 5.0f;
+      }
+      float effTop = min(0.60f, gState.topL + gState.blink * (0.58f - gState.topL));
+      float effBot = min(0.52f, gState.botL + gState.blink * (0.48f - gState.botL));
+      renderBothBroadcast(mood, shockTimer, tSec, 120 + (int)px, 120 + (int)py,
+                          (int)gState.pupil, effTop, effBot, gState.tiltL);
+      forceFullRedraw = false;
+      return;
+    }
 
     auto computeEyeAndDraw = [&](int csPin, int eyeIdx, bool isRight) {
       float px = (gState.gazeX + microX) * 42.0f;

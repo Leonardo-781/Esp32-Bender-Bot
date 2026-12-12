@@ -33,19 +33,24 @@ Cabeça animatrônica interativa do **Bender Bending Rodríguez** (*Futurama*) i
   - Movimentos sacádicos com física de mola (*spring-damped*) e micro-oscilação
   - Piscada assimétrica natural (fecha rápido ~55 ms, abre suave ~130 ms) + piscada dupla ocasional
   - Olhos independentes (convergência sutil e expressões assimétricas)
-- **⚡ Sensor Touch TTP223 (`GPIO 32` — Interrupção de Hardware):**
-  - **Toque rápido:** avança para a próxima expressão (cicla todas as 11 animações sem precisar do celular!)
-  - **Segurar (~0,85s):** dispara estática elétrica + raio nos olhos e entra em modo **Bravo**
-  - Leitura via interrupção de hardware (`IRAM_ATTR`), nunca perde toques rápidos mesmo durante requisições Wi-Fi
-  - Configurável pelo painel web (ação do toque e polaridade ativo-HIGH / ativo-LOW)
+- **⚡ Antena Touch Duplo Modo (`GPIO 32` — Fio Capacitivo Direto OU TTP223):**
+  - **Modo padrão (sem módulo!):** apenas **1 fio de cobre esmaltado** (~15–20 cm) ligado direto no `GPIO 32` (`touchRead` nativo do ESP32 com auto-calibração, filtro mediana-de-3 e histerese proporcional de `4%`)
+  - **Toque rápido:** avança para a próxima expressão + toca frase/efeito do modo
+  - **Segurar (~0,85s):** dispara estática elétrica + raio nos olhos + áudio de choque e entra em modo **Bravo**
+  - Chave no painel web para alternar entre **Fio Capacitivo Direto** e **Módulo TTP223 Digital** (com ajuste de sensibilidade e botão *Calibrar*)
+- **🔊 Áudio Real via MAX98357A (I2S) + Leitor MicroSD (HSPI):**
+  - **Múltiplas frases aleatórias por expressão:** salve variações como `angry.wav`, `angry_1.wav`, `angry_2.wav` em `/bender/` no MicroSD — o Bender sorteia sem repetir a mesma frase seguida!
+  - **Equalizador reagindo ao áudio real:** quando uma música/fala `.wav` toca no modo `Música / EQ`, as 10 barras neon dançam sincronizadas com a energia real do som!
+  - **Auto-Mute I2S (zero chiado em repouso)** + **Boost digital com limitador suave** + botão **🎲 Falar** e modo **🗣️ Tagarela** opcional no painel web
+  - **Efeitos sintéticos embutidos** de reserva caso algum modo não tenha `.wav` no cartão SD
+  - **Conversor 1-clique MP3 → WAV incluso:** arraste seus `.mp3` para [`Converter_MP3_para_WAV.bat`](Converter_MP3_para_WAV.bat) (ou jogue em `audios_mp3/`) — converte nativamente no Windows sem instalar `ffmpeg` e já copia para o MicroSD!
 - **📱 Painel Web Mobile 100% Offline:**
   - Sobe ponto de acesso próprio **`Bender-WiFi`** (senha `bender123`, IP `http://192.168.4.1` + `http://bender.local` + Portal Cativo)
   - Opção para salvar o **Wi-Fi da casa** na Flash (NVS), mantendo o AP como reserva
-  - Troca de expressões, **pad táctil para guiar o olhar ao vivo**, **Auto-Humor**, **BPM**, modo do TTP223, chave **Turbo 40 MHz / Seguro 24 MHz** e ajuste independente de **rotação (`0°/90°/180°/270°`)**, **inversão de cor IPS** e **troca Esq/Dir** salvos na Flash
-- **Motor Gráfico v2.0 Turbo (Dual-Core FreeRTOS, zero bibliotecas externas!):**
-  - **Core 1:** física dos olhos + renderização pré-swapped (`SPI.writeBytes` a `40 MHz`) com recorte circular e *dirty-strip skipping* — **~55–60 FPS** nas expressões clássicas!
-  - **Core 0:** servidor Web Wi-Fi, portal cativo, leitura do TTP223 com debounce e comandos Serial
-- **🔊 Hooks Prontos para Áudio:** pinos e ganchos preparados em `config.h` e `bender_state.h` para plugar **DFPlayer Mini (MP3/microSD)** ou **amplificador I2S MAX98357A**.
+  - Troca de expressões, **pad táctil para guiar o olhar ao vivo**, **Auto-Humor**, **controle de volume / frases do SD / Tagarela**, **BPM**, modo da Antena Touch, chave **Turbo 40 MHz / Seguro 24 MHz** e calibração das telas salvos na Flash
+- **Motor Gráfico v2.6 Turbo Dual-CS (Dual-Core FreeRTOS, zero bibliotecas externas!):**
+  - **Core 1:** física dos olhos + renderização pré-swapped (`SPI.writeBytes` a `40 MHz`) com recorte circular, *dirty-strip skipping* (**~60 FPS** modos clássicos) e **broadcast simultâneo Dual-CS** (**~24–28 FPS** no Hipnotizado, Fogo e Equalizador!)
+  - **Core 0:** streaming `.wav` via I2S DMA + leitura MicroSD (`HSPI` separado), servidor Web Wi-Fi, portal cativo, leitura do Touch e comandos Serial
 
 ---
 
@@ -79,35 +84,42 @@ Cabeça animatrônica interativa do **Bender Bending Rodríguez** (*Futurama*) i
 
 ### Periféricos Extras
 
-| Periférico | Pino no Módulo | Pino no ESP32 | Status |
+| Periférico | Pino no Módulo | Pino no ESP32 | Observação |
 | :--- | :--- | :--- | :--- |
-| **Sensor Touch TTP223** | `I/O` (`VCC` em `3V3`, `GND` em `GND`) | **`GPIO 32`** | Toque: próximo / Segurar: choque |
-| **DFPlayer Mini** *(Opção A)* | `TX` / `RX` *(resistor 1 kΩ no RX)* | **`GPIO 16`** / **`GPIO 17`** | Preparado em `config.h` |
-| **I2S MAX98357A** *(Opção B)* | `BCLK` / `LRC` / `DIN` | **`GPIO 26`** / **`25`** / **`27`** | Preparado em `config.h` |
+| **Antena Touch** *(Fio ou TTP223)* | Fio de cobre 15–20 cm *(ou `I/O` do TTP223)* | **`D32`** (`GPIO 32`) | Toque: próximo / Segurar: choque |
+| **Amplificador MAX98357A (I2S)** | `LRC` / `BCLK` / `DIN` (`VIN`=`5V`, `GND`=`GND`) | **`D25`** / **`D26`** / **`D27`** | Falante `3W` (`4–8 Ω`) + cap `220 µF` no `5V` |
+| **Leitor MicroSD (HSPI)** | `SCK` / `MOSI` / `MISO` / `CS` (`VCC`=`5V`) | **`D14`** / **`D13`** / **`D16`** / **`D17`** | 100% seguro no boot *(evita `D12`!)* |
+| **DFPlayer Mini** *(Alternativa PCB v1)* | `TX` / `RX` *(resistor 1 kΩ no RX)* | **`D16`** / **`D17`** | Suportado na PCB v1 (`ENABLE_DFPLAYER`) |
 
 ---
 
-## 🧪 PCB Caseira (Face Simples — Fenolite & Percloreto de Ferro)
+## 🧪 PCBs Caseiras (Face Simples — Fenolite & Percloreto de Ferro)
 
-Placa **100% face simples (1 camada de cobre)** desenhada em formato **redondo `Ø 82 mm`** para encaixar direto dentro da cabeça oca do Bender (`~90 mm` interno), com a porta USB-C voltada para o recorte traseiro e os conectores dos 2 displays na **ordem exata dos módulos GC9A01 (`GND, VCC, SCL, SDA, RES, DC, CS, BLK`)** — permitindo ligar cada tela com um **cabo flat DuPont de 8 vias reto, sem cruzar nenhum fio!**
+Duas versões completas **100% face simples (1 camada de cobre)** em formato **redondo `Ø 82 mm`** para encaixar dentro da cabeça do Bender (`~90 mm` interno), ambas com **pinagem reta exata dos displays GC9A01 (`BLK, CS, DC, RES, SDA, SCL, VCC, GND`)** para usar cabo flat DuPont de 8 vias sem cruzar nenhum fio!
+
+### ⭐ PCB v2 — MAX98357A + Leitor MicroSD + Antena Touch *(Recomendada / Ativa)*
 
 <p align="center">
-  <img src="pcb/Bender_PCB_Assembly_Guide.png" alt="Guia de Montagem da PCB Caseira ESP32 Bender Bot (Ø 82 mm)" width="460" />
+  <img src="pcb/Bender_PCB_MAX98357A_SD_Assembly_Guide.png" alt="Guia de Montagem PCB v2 MAX98357A + MicroSD (Ø 82 mm)" width="460" />
 </p>
 
-### Arquivos prontos para corrosão caseira (`pcb/`)
-- 📄 **[`pcb/Bender_PCB_Toner_Transfer_A4_1x1.pdf`](pcb/Bender_PCB_Toner_Transfer_A4_1x1.pdf)** — Folha **A4 em escala exata 1:1** pronta para imprimir em impressora a laser (contém **2 cópias espelhadas** do cobre, **régua de conferência de `100 mm`** e o **guia de montagem 1:1** para apoiar o ESP32 e o DFPlayer sobre o papel antes de corroer)
-- 🖼️ **[`pcb/Bender_PCB_Copper_Mirrored_600DPI.png`](pcb/Bender_PCB_Copper_Mirrored_600DPI.png)** — Máscara de cobre espelhada em **600 DPI** (preto puro)
-- 📐 **[`pcb/Bender_PCB_Toner_Mirrored.svg`](pcb/Bender_PCB_Toner_Mirrored.svg)** — Arte vetorial editável (Inkscape / Corel / KiCad)
-- 🧭 **[`pcb/Bender_PCB_Assembly_Guide.png`](pcb/Bender_PCB_Assembly_Guide.png)** — Guia colorido de montagem (vista superior / lado dos componentes)
+- 📄 **[`pcb/Bender_PCB_MAX98357A_SD_A4_1x1.pdf`](pcb/Bender_PCB_MAX98357A_SD_A4_1x1.pdf)** — Folha **A4 1:1** (2 cópias espelhadas + régua `100 mm` + guia 1:1)
+- 🖼️ **[`pcb/Bender_PCB_MAX98357A_SD_Copper_Mirrored_600DPI.png`](pcb/Bender_PCB_MAX98357A_SD_Copper_Mirrored_600DPI.png)** — Máscara de cobre espelhada (600 DPI)
+- 📐 **[`pcb/Bender_PCB_MAX98357A_SD_Toner_Mirrored.svg`](pcb/Bender_PCB_MAX98357A_SD_Toner_Mirrored.svg)** — Arte vetorial espelhada
+- 🧭 **[`pcb/Bender_PCB_MAX98357A_SD_Assembly_Guide.png`](pcb/Bender_PCB_MAX98357A_SD_Assembly_Guide.png)** — Guia colorido de montagem
+- **Destaques:** conectores diretos para **MAX98357A** (`LRC-BCLK-DIN-GAIN-SD-GND-VIN`), **MicroSD** (`GND-VCC-MISO-MOSI-SCK-CS`), **Antena/TTP223** (`GPIO 32`), filtros anti-ruído **`C1` (`220–470 µF`)** + **`C2`/`C3` (`100 nF`)**, 3 jumpers retos (`JP1 BLK`, `JP2 5V`, `JP3 GND`) e folga DRC `0,59 mm`.
 
-### Especificações amigáveis para confecção em casa
-- **Dimensão:** disco `Ø 82 mm` com 4 furos de fixação **M3 (`Ø 3,2 mm`)**
-- **Regras de corrosão:** trilhas grossas (`0,95 mm` sinais / `1,40 mm` energia `3V3`/`5V`/falante), ilhas largas (`1,95–2,50 mm`) com furos-guia centrais (`0,9 mm`), folga mínima verificada por DRC de **`0,59 mm`** (`0,75 mm` para o plano `GND`) e **plano de terra (`GND`) preenchido** (todos os 9 pads `GND` na mesma malha contínua — economiza ~70% de percloreto de ferro e blinda o barramento SPI de 40 MHz)
-- **Pinagem direta das telas (`J1` Olho Esq `D5` e `J2` Olho Dir `D4`):** ordem física exata **`BLK, CS, DC, RES, SDA, SCL, VCC, GND`** (cabo flat reto saindo da traseira do GC9A01 sem cruzar fios!)
-- **Apenas 1 jumper reto `JP1 (BLK)` (`7,62 mm`):** um pedacinho de terminal cortado do resistor `R1` (ou um resistor de `47–100 Ω` opcional) ligando `3V3 → BLK` (backlight); **todas as outras trilhas (`VCC`, `GND`, SPI, `TTP223`, `DFPlayer`, `5V`, falante) têm zero jumpers!**
-- **Componentes na placa:** ESP32 DevKit v1 (30 pinos USB-C, espaçamento `25,4 mm`), `J1`/`J2` (2× GC9A01), `J3` (TTP223 em `GPIO 32`), soquete **DFPlayer Mini** + `R1` (`1 kΩ`), `J4` (Falante passo `5,08 mm`), `C1` (`100 µF` eletrolítico `5V`), `C2` (`100 nF` cerâmico `3V3`) e `JP1` (`BLK`)
-- **Dica de impressão:** imprimir o PDF sempre em **100% / Tamanho Real** (nunca *"Ajustar à página"*), conferir se a régua mede exatamente **`100 mm`** e posicionar o ESP32 físico sobre o guia 1:1 antes de passar o ferro!
+### 📻 PCB v1 — Versão DFPlayer Mini + TTP223 *(Alternativa)*
+
+<p align="center">
+  <img src="pcb/Bender_PCB_Assembly_Guide.png" alt="Guia de Montagem PCB v1 DFPlayer Mini (Ø 82 mm)" width="380" />
+</p>
+
+- 📄 **[`pcb/Bender_PCB_Toner_Transfer_A4_1x1.pdf`](pcb/Bender_PCB_Toner_Transfer_A4_1x1.pdf)** — Folha **A4 1:1** (2 cópias espelhadas + régua `100 mm` + guia 1:1)
+- 🖼️ **[`pcb/Bender_PCB_Copper_Mirrored_600DPI.png`](pcb/Bender_PCB_Copper_Mirrored_600DPI.png)** | 📐 **[`pcb/Bender_PCB_Toner_Mirrored.svg`](pcb/Bender_PCB_Toner_Mirrored.svg)** | 🧭 **[`pcb/Bender_PCB_Assembly_Guide.png`](pcb/Bender_PCB_Assembly_Guide.png)**
+- **Destaques:** soquete direto para **DFPlayer Mini** + `R1` (`1 kΩ`) + borne falante + `C1`/`C2`, apenas 1 jumper reto `JP1 (BLK)`.
+
+> 🖨️ **Dica de impressão (ambas as PCBs):** imprima sempre em **100% / Tamanho Real** (nunca *"Ajustar à página"*) em impressora a laser, confira a régua de **`100 mm`** e apoie o ESP32 físico sobre o guia 1:1 antes de transferir o toner! Brocas: **`0,9 mm`** (pads) e **`3,2 mm`** (4 furos M3).
 
 ---
 
@@ -159,19 +171,22 @@ arduino-cli compile --upload -p COM25 --fqbn esp32:esp32:esp32 .\BenderEyes
 ```text
 Esp32-Bender-Bot/
 ├── BenderEyes/
-│   ├── BenderEyes.ino    # Loop Dual-Core FreeRTOS, Wi-Fi AP/STA, Captive Portal, Touch, Serial
-│   ├── config.h          # Pinagem completa, SPI e flags de áudio (DFPlayer / I2S)
-│   ├── bender_state.h    # Presets das 11 expressões e física de sacadas/mola
-│   ├── eye_renderer.h    # Motor gráfico 240x240 em faixas (SPI nativo + GC9A01 + LUT polar + Fogo + EQ)
+│   ├── BenderEyes.ino    # Loop Dual-Core FreeRTOS, Wi-Fi AP/STA, Captive Portal, Touch Duplo, Serial
+│   ├── config.h          # Pinagem completa (GC9A01, MAX98357A, MicroSD HSPI, Antena Touch)
+│   ├── bender_state.h    # Presets das 11 expressões, estado de áudio e física de sacadas/mola
+│   ├── audio_sd.h        # Motor I2S DMA + MicroSD WAV multi-frase aleatória + Auto-Mute + Synth
+│   ├── eye_renderer.h    # Motor gráfico 240x240 Dual-CS Turbo (60 FPS clássico / 25-28 FPS FX + EQ reativo)
 │   └── web_ui.h          # Painel de controle web mobile embarcado em PROGMEM
+├── pcb/
+│   ├── Bender_PCB_MAX98357A_SD_*.*          # PCB v2: MAX98357A + MicroSD + Antena Touch (A4 1:1, PNG, SVG, Guia)
+│   └── Bender_PCB_Toner_Transfer_A4_1x1.*   # PCB v1: DFPlayer Mini + TTP223 (A4 1:1, PNG, SVG, Guia)
+├── tools/
+│   └── converter_mp3_para_wav.ps1           # Conversor nativo Windows MP3 -> WAV 22050Hz 16-bit + cópia p/ SD
+├── Converter_MP3_para_WAV.bat               # Atalho 1-clique / arrastar-e-soltar para converter áudios
+├── audios_mp3/LEIA_ME_NOMES.txt             # Guia de nomes para múltiplas frases aleatórias por humor
 ├── docs/
 │   ├── index.html            # Simulador interativo dos olhos (pronto para GitHub Pages)
 │   └── bender_eyes_demo.gif  # Animação dos olhos exibida no topo do README
-├── pcb/
-│   ├── Bender_PCB_Toner_Transfer_A4_1x1.pdf  # Folha A4 1:1 (2x cobre espelhado + régua 100mm + guia 1:1)
-│   ├── Bender_PCB_Copper_Mirrored_600DPI.png # Máscara de cobre espelhada em 600 DPI
-│   ├── Bender_PCB_Toner_Mirrored.svg         # Arte vetorial espelhada
-│   └── Bender_PCB_Assembly_Guide.png         # Guia colorido de montagem (vista superior)
 ├── .gitignore
 └── README.md
 ```
