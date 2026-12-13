@@ -17,8 +17,8 @@ Cabeça animatrônica interativa do **Bender Bending Rodríguez** (*Futurama*) i
 
 ## ✨ Funcionalidades do Firmware (`BenderEyes`)
 
-- **11 Expressões e Modos Procedurais (240×240 RGB565):**
-  1. 😒 **Entediado (Clássico)** — esclera amarelo-creme com sombreamento 3D esférico, pupila quadrada preta, pálpebra cartoon com contorno e sombra projetada
+- **20 Expressões e Modos Procedurais (240×240 RGB565):**
+  1. 😒 **Entediado (Clássico)** — esclera amarelo-creme com sombreamento 3D esférico, pupila quadrada preta com brilho especular, pálpebra cartoon e **micro-expressões espontâneas** (revirar os olhos, olhada desconfiada, convergência de foco e piscadela breve)
   2. 🤨 **Desconfiado** — *squint* estreito assimétrico entre os dois olhos
   3. 😠 **Bravo** — pálpebras inclinadas (`\ /`), esclera avermelhada e micro-tremor
   4. 🍺 **Bêbado** — olhos com veias vermelhas, pálpebras pesadas assimétricas e pupilas desalinhadas
@@ -26,13 +26,23 @@ Cabeça animatrônica interativa do **Bender Bending Rodríguez** (*Futurama*) i
   6. 🌀 **Hipnotizado** — espiral psicodélica estilo *Hypnotoad* girando em tempo real nos dois olhos
   7. 🔴 **Kill All Humans** — modo scanner Exterminador com mira e radar HUD
   8. 🔥 **Fogo / Charuto** — simulação celular de chamas (*Doom fire*) refletida nos dois olhos + reflexo cintilando na pupila
-  9. 🎵 **Música / Equalizador** — 10 barras de espectro neon estéreo com *peak-hold*, anel de grave pulsante e ajuste de **BPM (70–180)**
+  9. 🎵 **Música / Equalizador** — 10 barras de espectro neon estéreo com *peak-hold*, anel de grave pulsante e reação ao áudio real do SD
   10. 😱 **Assustado** — olhos arregalados 100% abertos com pupila minúscula tremendo
   11. 😴 **Dormindo** — pálpebras fechadas com respiração suave e `"Zzz"` flutuando
-- **Física Orgânica de Olhar:**
-  - Movimentos sacádicos com física de mola (*spring-damped*) e micro-oscilação
-  - Piscada assimétrica natural (fecha rápido ~55 ms, abre suave ~130 ms) + piscada dupla ocasional
-  - Olhos independentes (convergência sutil e expressões assimétricas)
+  12. 😄 **Feliz / Rindo** — arcos felizes `^ ^` sorridentes com pulo rindo
+  13. 😍 **Apaixonado** — corações vermelhos pulsando em batimento cardíaco duplo (*tum-tum*)
+  14. 😎 **Deal With It** — óculos escuros pixelados descendo sobre os olhos com reflexo diagonal branco
+  15. 😏 **Piscadela** — olho esquerdo fechado em arco piscando e direito arqueado sarcástico
+  16. 😵 **Tonto / Nocaute** — **`X X`** girando em sentidos opostos com estrelinhas orbitando
+  17. 💻 **Matrix** — chuva de código verde caindo em tempo real nos dois olhos
+  18. ⏳ **Carregando** — anel giratório ciano (*spinner* de cérebro pensando)
+  19. ⚠️ **Erro / Glitch** — interferência RGB, barras horizontais e `"ERR"` piscando
+  20. 💡 **Agora eu Entendi! (Show 22s)** — coreografia completa sincronizada segundo a segundo com o monólogo clássico do Bender!
+- **Física Orgânica de Olhar v3.0 ("Olhos Vivos"):**
+  - **Acoplamento Pálpebra ↔ Olhar (*Eyelid Tracking*):** pálpebras acompanham suavemente quando o Bender olha para cima/baixo
+  - **Piscada acoplada ao olhar:** saltos horizontais grandes disparam piscada natural automática + piscada dupla ocasional
+  - **Olhos reagindo à voz:** pálpebras e pupilas fazem micro-expressões sincronizadas com a energia real da fala (`audioLiveLevel`)
+  - **Pupila viva com respiração orgânica** + brilho especular 3D + movimentos sacádicos com física de mola (*spring-damped*)
 - **⚡ Antena Touch Duplo Modo (`GPIO 32` — Fio Capacitivo Direto OU TTP223):**
   - **Modo padrão (sem módulo!):** apenas **1 fio de cobre esmaltado** (~15–20 cm) ligado direto no `GPIO 32` (`touchRead` nativo do ESP32 com auto-calibração, filtro mediana-de-3 e histerese proporcional de `4%`)
   - **Toque rápido:** avança para a próxima expressão + toca frase/efeito do modo

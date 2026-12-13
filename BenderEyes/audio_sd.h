@@ -17,7 +17,7 @@
 
 class BenderAudioSD {
 public:
-  static constexpr uint8_t MAX_WAV_LIST = 64;
+  static constexpr uint8_t MAX_WAV_LIST = 96;
 
   struct AudioCmd {
     uint8_t type;    // 0=none, 1=event, 2=file, 3=stop, 4=sd_diag, 5=random
@@ -328,6 +328,32 @@ public:
     return removed;
   }
 
+  // Exact-path upload begin (used by USB Serial fast SD uploader)
+  bool uploadBeginExact(const char* destPath, String& outErr) {
+    outErr = "";
+    if (!destPath || destPath[0] != '/') { outErr = "Caminho invalido"; return false; }
+    if (!_sdOk) mountSD();
+    if (!_sdOk) { outErr = "Cartao SD nao detectado"; return false; }
+    _uploadActive = true;
+    _stopReq = true;
+    for (int i = 0; i < 60 && _playing; i++) delay(10);
+    if (!_sdMutex || xSemaphoreTake(_sdMutex, pdMS_TO_TICKS(1000)) != pdTRUE) {
+      _uploadActive = false; outErr = "SD ocupado"; return false;
+    }
+    if (_uploadFile) _uploadFile.close();
+    if (!SD.exists("/bender")) SD.mkdir("/bender");
+    _uploadFile = SD.open(destPath, FILE_WRITE);
+    if (!_uploadFile) {
+      xSemaphoreGive(_sdMutex); _uploadActive = false;
+      outErr = "Falha ao abrir arquivo"; return false;
+    }
+    _uploadPath = destPath;
+    _uploadBytes = 0;
+    _uploadLastMs = millis();
+    xSemaphoreGive(_sdMutex);
+    return true;
+  }
+
   bool isI2sReady() const { return _i2sOk; }
   bool isSdReady()  const { return _sdOk;  }
   bool isUploading() const { return _uploadActive; }
@@ -366,7 +392,8 @@ private:
   static bool isKnownEventMode(const String& m) {
     static const char* const MODES[] = {
       "boot", "antenna_shock", "normal", "suspicious", "angry", "drunk",
-      "money", "hypno", "terminator", "fire", "equalizer", "shocked", "sleep"
+      "money", "hypno", "terminator", "fire", "equalizer", "shocked", "sleep",
+      "happy", "love", "cool", "wink", "dizzy", "matrix", "loading", "glitch", "eureka"
     };
     for (size_t i = 0; i < sizeof(MODES) / sizeof(MODES[0]); i++) {
       if (m == MODES[i]) return true;

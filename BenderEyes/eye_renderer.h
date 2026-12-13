@@ -83,10 +83,12 @@ static const uint8_t PROGMEM GC9A01_INIT_CMD[] = {
   0x00            // END
 };
 
-// Tiny crisp 5x7 bitmaps for '$', 'Z', 'z' (zero font library overhead!)
+// Tiny crisp 5x7 bitmaps for '$', 'Z', 'z', 'E', 'R' (zero font library overhead!)
 static const uint8_t GLYPH_DOLLAR[7] = { 0x04, 0x0F, 0x14, 0x0E, 0x05, 0x1E, 0x04 };
 static const uint8_t GLYPH_Z_UP[7]   = { 0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F };
 static const uint8_t GLYPH_Z_LO[7]   = { 0x00, 0x00, 0x1F, 0x02, 0x04, 0x08, 0x1F };
+static const uint8_t GLYPH_E[7]      = { 0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F };
+static const uint8_t GLYPH_R[7]      = { 0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11 };
 
 // ============================================================
 // TURBO DUAL GC9A01 EYE RENDERER
@@ -128,6 +130,11 @@ public:
   float eqPeak[2][EQ_BANDS];
   float eqPeakVel[2][EQ_BANDS];
   float eqBeatPulse = 0.0f;
+
+  static constexpr int MAT_COLS = 16;
+  int16_t matHead[MAT_COLS];
+  uint8_t matSpeed[MAT_COLS];
+  uint32_t lastMatStepMs = 0;
 
   uint16_t colLidFill;
   uint16_t colLidBorder;
@@ -466,6 +473,40 @@ public:
       else                   { float t = (norm - 0.70f) / 0.30f; rr = 255; gg = (uint8_t)(215 * (1.0f - t * 0.85f)); bb = (uint8_t)(t * 145); }
       eqSegPal[i] = packSwap565(rr, gg, bb);
     }
+
+    for (int c = 0; c < MAT_COLS; ++c) {
+      matHead[c]  = (int16_t)(fastRand() % 280) - 40;
+      matSpeed[c] = (uint8_t)(6 + (fastRand() % 8));
+    }
+  }
+
+  void stepMatrix(uint32_t nowMs) {
+    if (nowMs - lastMatStepMs < 35) return;
+    lastMatStepMs = nowMs;
+    for (int c = 0; c < MAT_COLS; ++c) {
+      matHead[c] += matSpeed[c];
+      if (matHead[c] > 320) {
+        matHead[c] = -(int16_t)(fastRand() % 60);
+        matSpeed[c] = (uint8_t)(6 + (fastRand() % 9));
+      }
+    }
+  }
+
+  void rawDrawThickLine(int x0, int y0p, int x1, int y1p, int rad, int sx0, int y0, int sw, uint16_t c) {
+    int minY = min(y0p, y1p) - rad;
+    int maxY = max(y0p, y1p) + rad;
+    if (maxY < y0 || minY >= y0 + STRIP_HEIGHT) return;
+    int steps = max(abs(x1 - x0), abs(y1p - y0p));
+    if (steps < 1) { rawFillCircle(x0, y0p, rad, sx0, y0, sw, c); return; }
+    int stepInc = max(1, rad / 2);
+    for (int i = 0; i <= steps; i += stepInc) {
+      int px = x0 + ((x1 - x0) * i) / steps;
+      int py = y0p + ((y1p - y0p) * i) / steps;
+      if (py + rad >= y0 && py - rad < y0 + STRIP_HEIGHT) {
+        rawFillCircle(px, py, rad, sx0, y0, sw, c);
+      }
+    }
+    rawFillCircle(x1, y1p, rad, sx0, y0, sw, c);
   }
 
   void updateScleraPalette(float baseR, float baseG, float baseB) {
@@ -560,7 +601,10 @@ public:
   // Exact per-strip dirty signature: 0% ghosting, skips untouched strips for 35-60 FPS!
   uint32_t computeStripSig(int s, bool isRight, BenderMood mood, float shockTimer, float tSec,
                            int pCx, int pCy, int pSz, float topFrac, float botFrac, float tilt) {
-    if (shockTimer > 1.45f || mood == MOOD_FIRE || mood == MOOD_EQUALIZER || mood == MOOD_HYPNO) {
+    if (shockTimer > 1.45f || mood == MOOD_FIRE || mood == MOOD_EQUALIZER || mood == MOOD_HYPNO ||
+        mood == MOOD_MATRIX || mood == MOOD_LOADING || mood == MOOD_GLITCH ||
+        mood == MOOD_DIZZY || mood == MOOD_LOVE || mood == MOOD_COOL || mood == MOOD_HAPPY ||
+        gState.eurekaFlash > 0.02f) {
       return ++animNonce;
     }
 
@@ -817,6 +861,142 @@ public:
       return;
     }
 
+    // ---- MATRIX CODE RAIN (Turbo Dual-CS!) ----
+    if (mood == MOOD_MATRIX) {
+      uint16_t cBg    = packSwap565(2, 10, 4);
+      uint16_t cHead  = packSwap565(215, 255, 225);
+      uint16_t cBr    = packSwap565(40, 245, 75);
+      uint16_t cMid   = packSwap565(12, 145, 38);
+      uint16_t cDim   = packSwap565(5, 62, 18);
+      uint16_t cRim   = packSwap565(18, 120, 40);
+
+      for (int sy = 0; sy < STRIP_HEIGHT; ++sy) {
+        int y = y0 + sy;
+        uint16_t* dst = stripBuf + sy * sw;
+        int hw = rowHalfW[y];
+        if (hw == 0) { memset(dst, 0, sw * 2); continue; }
+        int cx0 = max(sx0, 120 - hw);
+        int cx1 = min(sx1, 119 + hw);
+        if (cx0 > sx0) memset(dst, 0, (cx0 - sx0) * 2);
+        if (cx1 < sx1) memset(dst + (cx1 + 1 - sx0), 0, (sx1 - cx1) * 2);
+
+        int cellY = y / 12;
+        int inY   = y % 12;
+        uint16_t* pOut = dst + (cx0 - sx0);
+        for (int x = cx0; x <= cx1; ++x) {
+          int col = x / 15;
+          if (col >= MAT_COLS) col = MAT_COLS - 1;
+          int inX = x % 15;
+          int dist = matHead[col] - y;
+          if (dist >= 0 && dist < 126 && inX >= 2 && inX <= 11 && inY >= 1 && inY <= 9) {
+            uint32_t h = (uint32_t)(col * 73 + cellY * 131 + ((int)(tSec * 6.0f)) * 17);
+            h ^= h >> 5;
+            bool bitOn = (((h >> ((inX - 2) / 3 + ((inY - 1) / 3) * 3)) & 1u) != 0) || (dist < 14);
+            if (!bitOn) {
+              *pOut++ = cBg;
+            } else if (dist < 14) {
+              *pOut++ = cHead;
+            } else if (dist < 44) {
+              *pOut++ = cBr;
+            } else if (dist < 86) {
+              *pOut++ = cMid;
+            } else {
+              *pOut++ = cDim;
+            }
+          } else {
+            *pOut++ = cBg;
+          }
+        }
+        if (cx0 >= sx0 && cx0 <= sx1) dst[cx0 - sx0] = cRim;
+        if (cx1 >= sx0 && cx1 <= sx1) dst[cx1 - sx0] = cRim;
+      }
+      return;
+    }
+
+    // ---- LOADING / BRAIN BUFFERING SPINNER (Turbo Dual-CS!) ----
+    if (mood == MOOD_LOADING) {
+      uint16_t cBg    = packSwap565(10, 16, 26);
+      uint16_t cTrack = packSwap565(26, 42, 62);
+      uint8_t headAng = (uint8_t)((int)(tSec * 310.0f));
+      for (int sy = 0; sy < STRIP_HEIGHT; ++sy) {
+        int y = y0 + sy;
+        bool yNeg = (y < 120);
+        int ay = yNeg ? (119 - y) : (y - 120);
+        const uint8_t* rowR = lutR + ay * 120;
+        const uint8_t* rowA = lutA + ay * 120;
+        uint16_t* dst = stripBuf + sy * sw;
+        for (int x = sx0; x <= sx1; ++x) {
+          bool xNeg = (x < 120);
+          int ax = xNeg ? (119 - x) : (x - 120);
+          uint8_t r = rowR[ax];
+          if (r >= 119) {
+            dst[x - sx0] = colBlack;
+          } else if (r >= 58 && r <= 78) {
+            uint8_t qa = rowA[ax];
+            uint8_t ang = (!xNeg && !yNeg) ? qa : ((xNeg && !yNeg) ? (128 - qa) : ((xNeg && yNeg) ? (128 + qa) : (255 - qa)));
+            uint8_t diff = (uint8_t)(headAng - ang);
+            if (diff < 110) {
+              uint8_t br = (uint8_t)(255 - (diff * 215) / 110);
+              dst[x - sx0] = packSwap565((uint8_t)(br >> 2), br, 255);
+            } else {
+              dst[x - sx0] = cTrack;
+            }
+          } else {
+            dst[x - sx0] = cBg;
+          }
+        }
+      }
+      // 3 pulsing center dots
+      int dotPhase = ((int)(tSec * 4.5f)) % 3;
+      for (int d = 0; d < 3; ++d) {
+        uint16_t dc = (d == dotPhase) ? packSwap565(120, 248, 255) : packSwap565(40, 82, 108);
+        rawFillCircle(96 + d * 24, 120, (d == dotPhase) ? 7 : 5, sx0, y0, sw, dc);
+      }
+      return;
+    }
+
+    // ---- GLITCH / SYSTEM ERROR (Turbo Dual-CS!) ----
+    if (mood == MOOD_GLITCH) {
+      uint16_t cBg   = packSwap565(16, 8, 18);
+      uint16_t cRed  = packSwap565(255, 36, 48);
+      uint16_t cCyan = packSwap565(30, 245, 255);
+      uint16_t cMag  = packSwap565(255, 35, 220);
+      uint16_t cRim  = ((int)(tSec * 7.0f) & 1) ? cRed : packSwap565(90, 12, 18);
+      for (int sy = 0; sy < STRIP_HEIGHT; ++sy) {
+        int y = y0 + sy;
+        int ay = (y < 120) ? (119 - y) : (y - 120);
+        const uint8_t* rowR = lutR + ay * 120;
+        uint16_t* dst = stripBuf + sy * sw;
+        uint32_t rv = fastRand();
+        uint16_t rowCol = ((rv & 31) == 0) ? cCyan : (((rv & 31) == 1) ? cMag : (((rv & 15) == 2) ? cRed : ((y & 2) ? cBg : colBlack)));
+        for (int x = sx0; x <= sx1; ++x) {
+          int ax = (x < 120) ? (119 - x) : (x - 120);
+          uint8_t r = rowR[ax];
+          dst[x - sx0] = (r >= 119) ? colBlack : ((r >= 112) ? cRim : rowCol);
+        }
+      }
+      // Random horizontal glitch bars
+      if ((fastRand() & 3) == 0) {
+        int gy = y0 + (int)(fastRand() % STRIP_HEIGHT);
+        rawFillRect(20 + (int)(fastRand() % 80), gy, 60 + (int)(fastRand() % 90), 4, sx0, y0, sw, (fastRand() & 1) ? cCyan : cRed);
+      }
+      // Jittering RGB-split "ERR" text
+      int jx = (int)(fastRand() % 9) - 4;
+      int jy = (int)(fastRand() % 7) - 3;
+      if (((int)(tSec * 8.0f) % 5) != 0) {
+        rawDrawGlyph5x7(GLYPH_E, 68 + jx - 3, 120 + jy, 7, sx0, y0, sw, cCyan);
+        rawDrawGlyph5x7(GLYPH_R, 120 + jx - 3, 120 + jy, 7, sx0, y0, sw, cCyan);
+        rawDrawGlyph5x7(GLYPH_R, 172 + jx - 3, 120 + jy, 7, sx0, y0, sw, cCyan);
+        rawDrawGlyph5x7(GLYPH_E, 68 + jx + 3, 120 + jy, 7, sx0, y0, sw, cRed);
+        rawDrawGlyph5x7(GLYPH_R, 120 + jx + 3, 120 + jy, 7, sx0, y0, sw, cRed);
+        rawDrawGlyph5x7(GLYPH_R, 172 + jx + 3, 120 + jy, 7, sx0, y0, sw, cRed);
+        rawDrawGlyph5x7(GLYPH_E, 68 + jx,     120 + jy, 7, sx0, y0, sw, colWhite);
+        rawDrawGlyph5x7(GLYPH_R, 120 + jx,     120 + jy, 7, sx0, y0, sw, colWhite);
+        rawDrawGlyph5x7(GLYPH_R, 172 + jx,     120 + jy, 7, sx0, y0, sw, colWhite);
+      }
+      return;
+    }
+
     // ---- STANDARD FUTURAMA BENDER EYES ----
     // Fast solid-lid shortcut (skips sclera & pupil completely when strip is 100% under closed lid!)
     float absTilt = fabsf(tilt);
@@ -880,12 +1060,123 @@ public:
       rawDrawRect(pCx - half - 6, pCy - half - 6, pSz + 12, pSz + 12, sx0, y0, sw, packSwap565(255, 240, 140));
       rawDrawRect(pCx - half - 5, pCy - half - 5, pSz + 10, pSz + 10, sx0, y0, sw, packSwap565(255, 240, 140));
       rawFillRect(pCx - 6, pCy - 6, 12, 12, sx0, y0, sw, packSwap565(255, 35, 35));
+    } else if (mood == MOOD_HAPPY) {
+      // Joyful laughing upward arch ^ ^ with rhythmic bounce!
+      int bounce = (int)(fabsf(sinf(tSec * 7.5f)) * 10.0f);
+      int cyArc = 128 - bounce;
+      int prevX = 58, prevY = cyArc + 22;
+      for (int i = 1; i <= 16; ++i) {
+        float u = (float)i / 8.0f - 1.0f; // -1..+1
+        int ax = 120 + (int)(u * 62.0f);
+        int ay = cyArc - (int)((1.0f - u * u) * 44.0f) + 22;
+        rawDrawThickLine(prevX, prevY, ax, ay, 7, sx0, y0, sw, colBlack);
+        prevX = ax; prevY = ay;
+      }
+      // Subtle rosy happy cheek glow at bottom
+      rawFillCircle(74, 176 - bounce / 2, 12, sx0, y0, sw, packSwap565(255, 165, 145));
+      rawFillCircle(166, 176 - bounce / 2, 12, sx0, y0, sw, packSwap565(255, 165, 145));
+    } else if (mood == MOOD_LOVE) {
+      // Double-heartbeat (lub-dub!) vivid red heart with specular gleam!
+      float cyc = fmodf(tSec * 1.45f, 1.0f);
+      float beat = (cyc < 0.14f) ? sinf(cyc / 0.14f * 3.14159f)
+                 : ((cyc >= 0.22f && cyc < 0.36f) ? 0.72f * sinf((cyc - 0.22f) / 0.14f * 3.14159f) : 0.0f);
+      float sc = 46.0f + beat * 9.5f;
+      uint16_t cOut  = packSwap565(120, 8, 22);
+      uint16_t cFill = packSwap565(242, 24, 58);
+      uint16_t cHi   = packSwap565(255, 185, 200);
+      int iy0 = max(y0, pCy - (int)(sc * 1.35f));
+      int iy1 = min(y0 + STRIP_HEIGHT - 1, pCy + (int)(sc * 1.35f));
+      int ix0 = max(sx0, pCx - (int)(sc * 1.35f));
+      int ix1 = min(sx1, pCx + (int)(sc * 1.35f));
+      float invSc = 1.0f / sc;
+      for (int y = iy0; y <= iy1; ++y) {
+        float ny = -(float)(y - pCy - 4) * invSc;
+        uint16_t* row = stripBuf + (y - y0) * sw;
+        for (int x = ix0; x <= ix1; ++x) {
+          float nx = (float)(x - pCx) * invSc;
+          float a = nx * nx + ny * ny - 1.0f;
+          float val = a * a * a - nx * nx * ny * ny * ny;
+          if (val <= 0.0f) {
+            row[x - sx0] = (val > -0.14f) ? cOut : cFill;
+          }
+        }
+      }
+      rawFillCircle(pCx - (int)(sc * 0.42f), pCy - (int)(sc * 0.32f), max(4, (int)(sc * 0.16f)), sx0, y0, sw, cHi);
+    } else if (mood == MOOD_DIZZY) {
+      // Rotating bold X + 2 orbiting golden stars!
+      float ang = tSec * (isRight ? -4.2f : 4.2f);
+      float ca = cosf(ang), sa = sinf(ang);
+      float r = 46.0f;
+      int dx1 = (int)(ca * r), dy1 = (int)(sa * r);
+      int dx2 = (int)(-sa * r), dy2 = (int)(ca * r);
+      rawDrawThickLine(pCx - dx1, pCy - dy1, pCx + dx1, pCy + dy1, 8, sx0, y0, sw, colBlack);
+      rawDrawThickLine(pCx - dx2, pCy - dy2, pCx + dx2, pCy + dy2, 8, sx0, y0, sw, colBlack);
+      // Orbiting golden stars
+      uint16_t cStar = packSwap565(255, 210, 20);
+      for (int k = 0; k < 2; ++k) {
+        float sa2 = tSec * 3.1f + k * 3.14159f + (isRight ? 1.2f : 0.0f);
+        int stX = 120 + (int)(cosf(sa2) * 78.0f);
+        int stY = 120 + (int)(sinf(sa2) * 66.0f);
+        rawFillRect(stX - 9, stY - 2, 19, 5, sx0, y0, sw, cStar);
+        rawFillRect(stX - 2, stY - 9, 5, 19, sx0, y0, sw, cStar);
+        rawFillCircle(stX, stY, 4, sx0, y0, sw, colWhite);
+      }
+    } else if (mood == MOOD_WINK && !isRight) {
+      // Left eye closed into cheeky cartoon ">" wink arc!
+      rawDrawThickLine(62, 92, 168, 122, 8, sx0, y0, sw, colBlack);
+      rawDrawThickLine(168, 122, 66, 154, 8, sx0, y0, sw, colBlack);
     } else {
+      // Classic Bender square pupil + subtle 3D specular catchlight!
       rawFillRoundRect3(pCx - half, pCy - half, pSz, pSz, sx0, y0, sw, colBlack);
+      if (pSz >= 18) {
+        int glSz = (pSz >= 36) ? 6 : 4;
+        rawFillRect(pCx - half + 4, pCy - half + 4, glSz, glSz, sx0, y0, sw, packSwap565(255, 252, 232));
+      }
     }
 
     // Apply eyelids ONLY if this strip intersects top/bottom lid!
-    applyEyelidsClipped(sx0, sx1, y0, topFrac, botFrac, tilt);
+    if (!(mood == MOOD_WINK && !isRight)) {
+      applyEyelidsClipped(sx0, sx1, y0, topFrac, botFrac, tilt);
+    }
+
+    // ---- DEAL WITH IT PIXELATED SUNGLASSES OVERLAY ----
+    if (mood == MOOD_COOL) {
+      float drop = clampf(gState.moodElapsed * 2.1f, 0.0f, 1.0f);
+      float ease = 1.0f - (1.0f - drop) * (1.0f - drop);
+      int shY = (int)(-125.0f * (1.0f - ease));
+      uint16_t cFrame = packSwap565(8, 10, 14);
+      uint16_t cLens  = packSwap565(18, 22, 28);
+      uint16_t cShine = packSwap565(245, 250, 255);
+      // Pixelated blocky Deal-With-It frame & lens
+      rawFillRect(18,  74 + shY, 204, 14, sx0, y0, sw, cFrame);
+      rawFillRect(26,  88 + shY, 188, 36, sx0, y0, sw, cLens);
+      rawFillRect(38, 124 + shY, 164, 18, sx0, y0, sw, cLens);
+      rawFillRect(54, 142 + shY, 132, 12, sx0, y0, sw, cFrame);
+      rawFillRect(18,  88 + shY,  10, 36, sx0, y0, sw, cFrame);
+      rawFillRect(212, 88 + shY,  10, 36, sx0, y0, sw, cFrame);
+      // Sweeping diagonal white pixel glare!
+      float sweep = fmodf(tSec * 0.9f, 2.2f);
+      int gx = (sweep < 1.0f) ? (30 + (int)(sweep * 165.0f)) : 64;
+      for (int k = 0; k < 4; ++k) {
+        int lx = gx - k * 10;
+        int ly = 86 + shY + k * 12;
+        if (lx >= 34 && lx <= 190) {
+          rawFillRect(lx, ly, 12, 10, sx0, y0, sw, cShine);
+          if (lx + 22 <= 194) rawFillRect(lx + 22, ly, 6, 10, sx0, y0, sw, cShine);
+        }
+      }
+      // Clean circular bezel mask on edges
+      for (int sy = 0; sy < STRIP_HEIGHT; ++sy) {
+        int y = y0 + sy;
+        int ay = (y < 120) ? (119 - y) : (y - 120);
+        const uint8_t* rowR = lutR + ay * 120;
+        uint16_t* dst = stripBuf + sy * sw;
+        for (int x = sx0; x <= sx1; ++x) {
+          int ax = (x < 120) ? (119 - x) : (x - 120);
+          if (rowR[ax] >= 119) dst[x - sx0] = colBlack;
+        }
+      }
+    }
 
     if (mood == MOOD_SLEEP) {
       int zY = (int)(126.0f - fmodf(tSec * 22.0f, 52.0f));
@@ -985,7 +1276,7 @@ public:
     bool sameRot = true;
 
     if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
-      mood       = gState.mood;
+      mood       = gState.renderMood;
       shockTimer = gState.shockTimer;
       bpm        = gState.eqBpm;
       swapEyes   = gState.swapEyes;
@@ -1006,15 +1297,22 @@ public:
     if (configDirty) applyDisplaySettings(rotL, rotR, inv, fastSpi);
     if (mood == MOOD_FIRE)      stepFire(nowMs);
     if (mood == MOOD_EQUALIZER) stepEqualizer(dt, tSec, bpm);
+    if (mood == MOOD_MATRIX)    stepMatrix(nowMs);
 
-    updateScleraPalette(gState.colR, gState.colG, gState.colB);
+    // Apply optional golden Eureka realization flash to sclera brightness!
+    float fl = gState.eurekaFlash;
+    float scR = lerpf(gState.colR, 255.0f, fl);
+    float scG = lerpf(gState.colG, 255.0f, fl);
+    float scB = lerpf(gState.colB, 235.0f, fl);
+    updateScleraPalette(scR, scG, scB);
 
     const MoodPreset& preset = MOOD_PRESETS[mood];
     float microX = sinf(tSec * 1.3f) * 0.025f;
     float microY = cosf(tSec * 1.7f) * 0.020f;
 
-    // TURBO DUAL-CS BROADCAST for full-screen animated modes (Hypno, Fire, EQ, Shock) -> 2x-3x higher FPS!
-    if (sameRot && (shockTimer > 1.45f || mood == MOOD_HYPNO || mood == MOOD_FIRE || mood == MOOD_EQUALIZER)) {
+    // TURBO DUAL-CS BROADCAST for full-screen animated modes -> 2x-3x higher FPS!
+    if (sameRot && (shockTimer > 1.45f || mood == MOOD_HYPNO || mood == MOOD_FIRE || mood == MOOD_EQUALIZER ||
+                    mood == MOOD_MATRIX || mood == MOOD_LOADING || mood == MOOD_GLITCH)) {
       float px = (gState.gazeX + microX) * 42.0f;
       float py = (gState.gazeY + microY) * 34.0f;
       if (mood == MOOD_FIRE) {
@@ -1043,8 +1341,12 @@ public:
       } else if (mood == MOOD_FIRE) {
         px = sinf(tSec * 0.9f) * 16.0f + (isRight ? -5.0f : 5.0f);
         py = 14.0f + sinf(tSec * 2.2f) * 5.0f;
+      } else if (mood == MOOD_WINK) {
+        px = 18.0f;
+        py = -6.0f;
       } else {
-        px += isRight ? -4.0f : 4.0f;
+        float conv = 4.0f + gState.focusConv;
+        px += isRight ? -conv : conv;
       }
 
       if (preset.jitter > 0.0f) {
@@ -1057,8 +1359,10 @@ public:
       float tlt  = isRight ? gState.tiltR : gState.tiltL;
       if (mood == MOOD_SLEEP) topF += sinf(tSec * 1.8f) * 0.018f;
 
-      float effTop = min(0.60f, topF + gState.blink * (0.58f - topF));
-      float effBot = min(0.52f, botF + gState.blink * (0.48f - botF));
+      // Natural slight left/right blink micro-asymmetry (feels genuinely organic!)
+      float eyeBlink = isRight ? clampf(gState.blink * 1.05f - 0.04f, 0.0f, 1.0f) : gState.blink;
+      float effTop = min(0.60f, topF + eyeBlink * (0.58f - topF));
+      float effBot = min(0.52f, botF + eyeBlink * (0.48f - botF));
 
       renderEye(csPin, eyeIdx, isRight, mood, shockTimer, tSec,
                 120 + (int)px, 120 + (int)py, (int)gState.pupil, effTop, effBot, tlt);

@@ -68,6 +68,15 @@ input[type=file]{width:100%;font-size:.8rem;color:var(--mu);background:#0d1117;b
     <button data-m="8">🎵 Equalizador</button>
     <button data-m="9">😱 Assustado</button>
     <button data-m="10">😴 Dormindo</button>
+    <button data-m="11">😄 Feliz</button>
+    <button data-m="12">😍 Apaixonado</button>
+    <button data-m="13">😎 Deal With It</button>
+    <button data-m="14">😏 Piscadela</button>
+    <button data-m="15">😵 Tonto X X</button>
+    <button data-m="16">💻 Matrix</button>
+    <button data-m="17">⏳ Carregando</button>
+    <button data-m="18">⚠️ Glitch</button>
+    <button data-m="19" style="grid-column:span 2;border-color:rgba(245,217,78,.65);color:#ffe47a">💡 Agora eu Entendi! (Show 22s)</button>
   </div>
   <div class="row" style="margin-top:9px">
     <button onclick="api('/api/blink')">👁️ Piscar</button>
@@ -126,6 +135,15 @@ input[type=file]{width:100%;font-size:.8rem;color:var(--mu);background:#0d1117;b
         <option value="equalizer">🎵 Música / EQ (equalizer)</option>
         <option value="shocked">😱 Assustado (shocked)</option>
         <option value="sleep">😴 Dormindo (sleep)</option>
+        <option value="happy">😄 Feliz / Rindo (happy)</option>
+        <option value="love">😍 Apaixonado (love)</option>
+        <option value="cool">😎 Deal With It (cool)</option>
+        <option value="wink">😏 Piscadela (wink)</option>
+        <option value="dizzy">😵 Tonto / X X (dizzy)</option>
+        <option value="matrix">💻 Matrix (matrix)</option>
+        <option value="loading">⏳ Carregando (loading)</option>
+        <option value="glitch">⚠️ Erro / Glitch (glitch)</option>
+        <option value="eureka">💡 Agora Entendi! (eureka)</option>
         <option value="antenna_shock">⚡ Choque Antena (antenna_shock)</option>
         <option value="boot">🚀 Ao Ligar (boot)</option>
         <option value="custom">📁 Manter nome do arquivo</option>
@@ -197,7 +215,7 @@ input[type=file]{width:100%;font-size:.8rem;color:var(--mu);background:#0d1117;b
 </div>
 
 <div class="card">
-  <div class="ct"><span>🚀 Atualizar Firmware sem Fio (OTA)</span><span class="small">v2.7</span></div>
+  <div class="ct"><span>🚀 Atualizar Firmware sem Fio (OTA)</span><span class="small">v3.0</span></div>
   <input type="file" id="otaFile" accept=".bin">
   <button id="btnOta" style="width:100%;margin-top:7px" onclick="uploadOta()">Atualizar Firmware (.bin)</button>
   <div class="bar" id="otaBar"><div id="otaFill"></div></div>

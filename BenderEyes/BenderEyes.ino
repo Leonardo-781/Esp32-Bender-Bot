@@ -337,12 +337,14 @@ void pollTouchSensor(uint32_t nowMs) {
 }
 
 // =========================================================================
-// CORE 1 TASK: HIGH-FPS EYE PHYSICS + TURBO DIRTY-STRIP RENDERING
+// CORE 1 TASK: HIGH-FPS NATURAL EYE PHYSICS + EUREKA CHOREOGRAPHY
 // =========================================================================
 void updateEyePhysics(float dt, uint32_t nowMs) {
   BenderMood mood;
   bool autoGaze, blinkReq;
   float manX, manY;
+  bool audPlaying;
+  float audLvl;
 
   if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
     if (gState.shockTimer > 0.0f) {
@@ -355,10 +357,11 @@ void updateEyePhysics(float dt, uint32_t nowMs) {
       }
     }
 
-    if (gState.autoMood && gState.shockTimer <= 0.0f && nowMs >= gState.nextAutoMoodMs) {
+    if (gState.autoMood && gState.shockTimer <= 0.0f && gState.mood != MOOD_EUREKA && nowMs >= gState.nextAutoMoodMs) {
       static const BenderMood showMoods[] = {
-        MOOD_NORMAL, MOOD_SUSPICIOUS, MOOD_FIRE, MOOD_DRUNK,
-        MOOD_ANGRY, MOOD_MONEY, MOOD_EQUALIZER, MOOD_NORMAL
+        MOOD_NORMAL, MOOD_SUSPICIOUS, MOOD_HAPPY, MOOD_COOL, MOOD_LOVE,
+        MOOD_FIRE, MOOD_DRUNK, MOOD_ANGRY, MOOD_MONEY, MOOD_WINK,
+        MOOD_DIZZY, MOOD_MATRIX, MOOD_EQUALIZER, MOOD_NORMAL
       };
       static uint8_t idx = 0;
       idx = (idx + 1) % (sizeof(showMoods) / sizeof(showMoods[0]));
@@ -366,28 +369,173 @@ void updateEyePhysics(float dt, uint32_t nowMs) {
       gState.nextAutoMoodMs = nowMs + 8500 + (esp_random() % 6500);
     }
 
-    mood     = gState.mood;
-    autoGaze = gState.autoGaze;
-    blinkReq = gState.blinkRequested;
-    manX     = gState.manualGazeX;
-    manY     = gState.manualGazeY;
+    mood       = gState.mood;
+    autoGaze   = gState.autoGaze;
+    blinkReq   = gState.blinkRequested;
+    manX       = gState.manualGazeX;
+    manY       = gState.manualGazeY;
+    audPlaying = gState.audioPlaying;
+    audLvl     = gState.audioLiveLevel;
     gState.blinkRequested = false;
     xSemaphoreGive(gStateMutex);
   } else {
     return;
   }
 
-  const MoodPreset& preset = MOOD_PRESETS[mood];
+  // Track mood change & synchronized Eureka show clock
+  static float eurekaTime = 0.0f;
+  static BenderMood prevRenderMood = MOOD_NORMAL;
+  if (mood != gState.lastPhysicsMood) {
+    gState.lastPhysicsMood = mood;
+    gState.moodElapsed = 0.0f;
+    gState.microExpr = 0;
+    gState.microExprTimer = 0.0f;
+    if (mood == MOOD_EUREKA) eurekaTime = 0.0f;
+  }
 
-  if (autoGaze) {
-    if (nowMs >= gState.nextSaccadeMs) {
-      uint32_t r = esp_random() % 100;
-      if (r < 28) {
-        gState.targetX = 0.0f; gState.targetY = 0.0f;
-      } else {
-        gState.targetX = ((float)(esp_random() % 200) / 100.0f - 1.0f) * 0.85f;
-        gState.targetY = ((float)(esp_random() % 200) / 100.0f - 1.0f) * 0.50f;
+  // ---- CHOREOGRAPHED 22s SHOW: "AH! AGORA EU ENTENDI!" (dPtTxMZTD5o) ----
+  BenderMood effMood = mood;
+  bool overrideGaze = false;
+  float ovX = 0.0f, ovY = 0.0f;
+  float flashTarget = 0.0f;
+
+  if (mood == MOOD_EUREKA) {
+    eurekaTime += dt;
+    if (eurekaTime < 2.2f) {
+      // 00:00-00:02 "AAAH! Agora eu entendi!" -> Eyes pop wide open + golden lightbulb flash!
+      effMood = MOOD_SHOCKED;
+      overrideGaze = true; ovX = 0.0f; ovY = -0.18f;
+      flashTarget = (eurekaTime < 0.7f) ? (1.0f - eurekaTime / 0.7f) : 0.0f;
+    } else if (eurekaTime < 4.2f) {
+      // 00:02-00:04 "Agora eu saquei!" -> Excited laughing happy arches!
+      effMood = MOOD_HAPPY;
+      overrideGaze = true; ovX = 0.0f; ovY = 0.0f;
+    } else if (eurekaTime < 7.0f) {
+      // 00:04-00:07 "Agora todas as pecas se encaixaram!" -> Fast puzzle-solving eye glances!
+      effMood = MOOD_NORMAL;
+      overrideGaze = true;
+      if (eurekaTime < 5.0f)      { ovX = -0.78f; ovY = -0.25f; }
+      else if (eurekaTime < 5.9f) { ovX =  0.78f; ovY = -0.20f; }
+      else                        { ovX =  0.00f; ovY = -0.45f; }
+    } else if (eurekaTime < 9.2f) {
+      // 00:07-00:09 "Eu estou entendendo tudo agora!" -> Deal With It sunglasses slide down!
+      effMood = MOOD_COOL;
+      overrideGaze = true; ovX = 0.0f; ovY = 0.0f;
+    } else if (eurekaTime < 11.4f) {
+      // 00:09-00:11 "Eu vou ficar de olhos abertos!" -> Wide open alert scan left <-> right!
+      effMood = MOOD_SHOCKED;
+      overrideGaze = true;
+      ovX = sinf((eurekaTime - 9.2f) * 5.2f) * 0.85f;
+      ovY = 0.0f;
+    } else if (eurekaTime < 13.6f) {
+      // 00:11-00:13.6 "Outro caso encerrado..." -> Detective suspicious squint!
+      effMood = MOOD_SUSPICIOUS;
+      overrideGaze = true; ovX = -0.45f; ovY = 0.08f;
+    } else if (eurekaTime < 15.1f) {
+      // 00:13.6-00:15.1 "...meu caro Watson!" -> Cheeky detective wink!
+      effMood = MOOD_WINK;
+      overrideGaze = true; ovX = 0.35f; ovY = -0.10f;
+    } else if (eurekaTime < 17.1f) {
+      // 00:15.1-00:17.1 "Eu estava cego..." -> Eyes shut completely!
+      effMood = MOOD_SLEEP;
+      overrideGaze = true; ovX = 0.0f; ovY = 0.25f;
+    } else if (eurekaTime < 19.3f) {
+      // 00:17.1-00:19.3 "...mas agora eu estou enxergando!" -> SNAP WIDE OPEN + bright flash!
+      effMood = MOOD_SHOCKED;
+      overrideGaze = true; ovX = 0.0f; ovY = -0.12f;
+      float ft = eurekaTime - 17.1f;
+      flashTarget = (ft < 0.85f) ? (1.0f - ft / 0.85f) : 0.0f;
+    } else if (eurekaTime < 22.4f) {
+      // 00:19.3-00:22.4 "Agora tudo vai mudar!" -> Epic fire in his eyes!
+      effMood = MOOD_FIRE;
+      overrideGaze = true; ovX = 0.0f; ovY = 0.0f;
+    } else {
+      // Finished! Return smoothly to Normal
+      effMood = MOOD_NORMAL;
+      if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+        if (gState.mood == MOOD_EUREKA) gState.mood = MOOD_NORMAL;
+        xSemaphoreGive(gStateMutex);
       }
+    }
+  }
+
+  // Update effective render mood & reset moodElapsed when sub-mood changes (so Deal With It drops smoothly!)
+  if (effMood != prevRenderMood) {
+    prevRenderMood = effMood;
+    gState.moodElapsed = 0.0f;
+  } else {
+    gState.moodElapsed += dt;
+  }
+  gState.eurekaFlash = lerpf(gState.eurekaFlash, flashTarget, clampf(dt * 18.0f, 0.0f, 1.0f));
+
+  // ---- 1. SPONTANEOUS PERSONALITY MICRO-EXPRESSIONS (when idle in Normal mode!) ----
+  if (mood == MOOD_NORMAL && autoGaze && gState.shockTimer <= 0.0f) {
+    if (gState.microExpr == 0 && !audPlaying && nowMs >= gState.nextMicroExprMs) {
+      gState.microExpr = 1 + (esp_random() % 4); // 1=EyeRoll, 2=QuickSquint, 3=NearFocus, 4=QuickWink
+      gState.microExprTimer = (gState.microExpr == 4) ? 0.58f : ((gState.microExpr == 1) ? 1.15f : 1.55f);
+      gState.nextMicroExprMs = nowMs + 7500 + (esp_random() % 7500);
+    } else if (gState.microExpr > 0) {
+      gState.microExprTimer -= dt;
+      if (gState.microExprTimer <= 0.0f) {
+        gState.microExpr = 0;
+        gState.microExprTimer = 0.0f;
+      }
+    }
+  } else {
+    gState.microExpr = 0;
+    gState.microExprTimer = 0.0f;
+  }
+
+  // Brief cheeky wink micro-expression overrides renderMood briefly!
+  if (gState.microExpr == 4) {
+    effMood = MOOD_WINK;
+  }
+
+  if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+    gState.renderMood = effMood;
+    xSemaphoreGive(gStateMutex);
+  }
+
+  const MoodPreset& preset = MOOD_PRESETS[effMood];
+
+  // ---- 2. GAZE TARGET + GAZE-COUPLED BLINK (humans/cartoons blink on big gaze shifts!) ----
+  bool canBlink = (effMood != MOOD_SLEEP && effMood != MOOD_HYPNO && effMood != MOOD_EQUALIZER &&
+                   effMood != MOOD_MATRIX && effMood != MOOD_LOADING && effMood != MOOD_GLITCH &&
+                   effMood != MOOD_HAPPY && effMood != MOOD_WINK);
+
+  if (overrideGaze) {
+    gState.targetX = ovX;
+    gState.targetY = ovY;
+  } else if (gState.microExpr == 1) {
+    // Eye Roll! Sweep smoothly along top arc (-0.7 -> 0 -> +0.7)
+    float u = 1.0f - clampf(gState.microExprTimer / 1.15f, 0.0f, 1.0f);
+    gState.targetX = (u - 0.5f) * 1.45f;
+    gState.targetY = -0.68f - sinf(u * 3.14159f) * 0.25f;
+  } else if (gState.microExpr == 2) {
+    // Quick suspicious side-glance
+    gState.targetX = 0.65f;
+    gState.targetY = 0.08f;
+  } else if (gState.microExpr == 3) {
+    // Focus close on the viewer right in front!
+    gState.targetX = 0.0f;
+    gState.targetY = 0.05f;
+  } else if (autoGaze) {
+    if (nowMs >= gState.nextSaccadeMs) {
+      float newX, newY;
+      uint32_t r = esp_random() % 100;
+      if (r < 30) {
+        newX = 0.0f; newY = 0.0f;
+      } else {
+        newX = ((float)(esp_random() % 200) / 100.0f - 1.0f) * 0.85f;
+        newY = ((float)(esp_random() % 200) / 100.0f - 1.0f) * 0.50f;
+      }
+      // Natural gaze-coupled blink on large horizontal jump!
+      if (canBlink && gState.blinkPhase == 0 && fabsf(newX - gState.gazeX) > 0.72f && (esp_random() % 100) < 65) {
+        gState.blinkPhase = 1;
+        gState.doubleBlinkPending = false;
+      }
+      gState.targetX = newX;
+      gState.targetY = newY;
       gState.nextSaccadeMs = nowMs + 900 + (esp_random() % 2400);
     }
   } else {
@@ -396,28 +544,67 @@ void updateEyePhysics(float dt, uint32_t nowMs) {
   }
 
   // Spring-damped saccade physics
-  const float stiffness = 145.0f;
-  const float damping   = 18.5f;
+  const float stiffness = 148.0f;
+  const float damping   = 18.8f;
   gState.velX += ((gState.targetX - gState.gazeX) * stiffness - gState.velX * damping) * dt;
   gState.velY += ((gState.targetY - gState.gazeY) * stiffness - gState.velY * damping) * dt;
   gState.gazeX = clampf(gState.gazeX + gState.velX * dt, -1.15f, 1.15f);
   gState.gazeY = clampf(gState.gazeY + gState.velY * dt, -1.0f,  1.0f);
 
-  // Smooth expression transitions
-  float k = clampf(dt * 12.0f, 0.0f, 1.0f);
-  gState.topL  = lerpf(gState.topL,  preset.topL,      k);
-  gState.topR  = lerpf(gState.topR,  preset.topR,      k);
-  gState.botL  = lerpf(gState.botL,  preset.botL,      k);
-  gState.botR  = lerpf(gState.botR,  preset.botR,      k);
-  gState.tiltL = lerpf(gState.tiltL, preset.tiltL,     k);
-  gState.tiltR = lerpf(gState.tiltR, preset.tiltR,     k);
-  gState.pupil = lerpf(gState.pupil, preset.pupilSize, k);
-  gState.colR  = lerpf(gState.colR,  (float)preset.r,  k);
-  gState.colG  = lerpf(gState.colG,  (float)preset.g,  k);
-  gState.colB  = lerpf(gState.colB,  (float)preset.b,  k);
+  // ---- 3. SPEECH-REACTIVE ENVELOPE + DYNAMIC CONVERGENCE + PUPIL BREATHING ----
+  float rawSpeech = audPlaying ? clampf(audLvl, 0.0f, 1.0f) : 0.0f;
+  float spRate = (rawSpeech > gState.speechEnv) ? 20.0f : 8.5f;
+  gState.speechEnv = lerpf(gState.speechEnv, rawSpeech, clampf(dt * spRate, 0.0f, 1.0f));
 
-  // Asymmetric natural blink
-  bool canBlink = (mood != MOOD_SLEEP && mood != MOOD_HYPNO && mood != MOOD_EQUALIZER);
+  float convTarget = (gState.microExpr == 3) ? 10.5f : (audPlaying ? (2.5f + gState.speechEnv * 3.0f) : 0.0f);
+  gState.focusConv = lerpf(gState.focusConv, convTarget, clampf(dt * 8.0f, 0.0f, 1.0f));
+
+  float tSec = nowMs * 0.001f;
+  float pupilBreath = sinf(tSec * 1.15f) * 1.6f + sinf(tSec * 2.65f) * 0.7f;
+  float speechPupil = gState.speechEnv * 3.8f;
+  float focusPupil  = (gState.microExpr == 3) ? -5.0f : 0.0f;
+
+  // ---- 4. EYELID GAZE TRACKING + SPEECH MICRO-EXPRESSIONS ----
+  bool organicLids = (effMood != MOOD_SLEEP && effMood != MOOD_HYPNO && effMood != MOOD_EQUALIZER &&
+                      effMood != MOOD_MATRIX && effMood != MOOD_LOADING && effMood != MOOD_GLITCH);
+  float gazeTopOff = organicLids ? (gState.gazeY * 0.14f) : 0.0f;
+  float gazeBotOff = organicLids ? (-gState.gazeY * 0.06f) : 0.0f;
+  float spTopOff   = organicLids ? (-gState.speechEnv * 0.065f) : 0.0f;
+  float spBotOff   = organicLids ? (gState.speechEnv * 0.035f) : 0.0f;
+
+  float tTopL = preset.topL + gazeTopOff + spTopOff;
+  float tTopR = preset.topR + gazeTopOff + spTopOff;
+  float tBotL = preset.botL + gazeBotOff + spBotOff;
+  float tBotR = preset.botR + gazeBotOff + spBotOff;
+  float tTiltL = preset.tiltL;
+  float tTiltR = preset.tiltR;
+
+  if (gState.microExpr == 2) {
+    // Quick suspicious squint micro-expression
+    tTopL = 0.43f; tTopR = 0.36f; tBotL = 0.28f; tBotR = 0.26f; tTiltL = 0.06f; tTiltR = -0.03f;
+  } else if (gState.microExpr == 1) {
+    // Eye roll bored upper lid
+    tTopL = 0.22f; tTopR = 0.22f;
+  }
+
+  tTopL = clampf(tTopL, 0.0f, 0.58f);
+  tTopR = clampf(tTopR, 0.0f, 0.58f);
+  tBotL = clampf(tBotL, 0.0f, 0.50f);
+  tBotR = clampf(tBotR, 0.0f, 0.50f);
+
+  float k = clampf(dt * 12.5f, 0.0f, 1.0f);
+  gState.topL  = lerpf(gState.topL,  tTopL,  k);
+  gState.topR  = lerpf(gState.topR,  tTopR,  k);
+  gState.botL  = lerpf(gState.botL,  tBotL,  k);
+  gState.botR  = lerpf(gState.botR,  tBotR,  k);
+  gState.tiltL = lerpf(gState.tiltL, tTiltL, k);
+  gState.tiltR = lerpf(gState.tiltR, tTiltR, k);
+  gState.pupil = lerpf(gState.pupil, clampf(preset.pupilSize + pupilBreath + speechPupil + focusPupil, 14.0f, 60.0f), k);
+  gState.colR  = lerpf(gState.colR,  (float)preset.r, k);
+  gState.colG  = lerpf(gState.colG,  (float)preset.g, k);
+  gState.colB  = lerpf(gState.colB,  (float)preset.b, k);
+
+  // ---- 5. ASYMMETRIC NATURAL BLINK + OCCASIONAL DOUBLE-BLINK ----
   if (blinkReq && canBlink && gState.blinkPhase == 0) {
     gState.blinkPhase = 1;
     gState.doubleBlinkPending = false;
@@ -546,6 +733,7 @@ void setupWebServer() {
       if (m >= 0 && m < MOOD_COUNT) {
         if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(15)) == pdTRUE) {
           gState.mood = (BenderMood)m;
+          gState.lastPhysicsMood = MOOD_COUNT; // Force restart of timed moods (Eureka / Cool)
           gState.shockTimer = 0.0f;
           gState.autoMood = false;
           xSemaphoreGive(gStateMutex);
@@ -859,11 +1047,69 @@ void handleSerialCommands() {
     gState.audioVolume = v;
     saveAudioSettings();
     Serial.printf("[AUDIO] Volume = %u%%\n", v);
+  } else if (cmd == "FAST") {
+    Serial.println("FAST_OK");
+    Serial.flush();
+    delay(30);
+    Serial.updateBaudRate(921600);
+  } else if (cmd == "SLOW") {
+    Serial.println("SLOW_OK");
+    Serial.flush();
+    delay(30);
+    Serial.updateBaudRate(115200);
+  } else if (cmd.startsWith("UP ")) {
+    // Fast USB Serial binary SD upload: "UP /bender/file.wav <bytes>"
+    int sp = cmd.lastIndexOf(' ');
+    if (sp > 3) {
+      String dest = cmd.substring(3, sp); dest.trim();
+      uint32_t total = (uint32_t)cmd.substring(sp + 1).toInt();
+      String err;
+      if (total < 44 || total > 6UL * 1024UL * 1024UL || !audioSys.uploadBeginExact(dest.c_str(), err)) {
+        Serial.printf("ERR %s\n", err.length() ? err.c_str() : "invalid");
+        return;
+      }
+      Serial.println("OK");
+      Serial.flush();
+      uint8_t buf[2048];
+      uint32_t rem = total;
+      bool ok = true;
+      while (rem > 0 && ok) {
+        uint32_t want = rem > sizeof(buf) ? sizeof(buf) : rem;
+        uint32_t got = 0;
+        uint32_t t0 = millis();
+        while (got < want) {
+          int av = Serial.available();
+          if (av > 0) {
+            int n = Serial.readBytes(buf + got, min((uint32_t)av, want - got));
+            got += n;
+            t0 = millis();
+          } else {
+            if (millis() - t0 > 5000) { ok = false; err = "serial timeout"; break; }
+            delay(1);
+          }
+        }
+        if (ok) {
+          ok = audioSys.uploadWrite(buf, want, err);
+          rem -= want;
+          Serial.write(ok ? 'K' : 'E');
+          Serial.flush();
+        }
+      }
+      String savedP; uint32_t savedB = 0;
+      ok = audioSys.uploadEnd(ok, savedP, savedB, err);
+      if (ok) Serial.printf("DONE %s %lu\n", savedP.c_str(), (unsigned long)savedB);
+      else    Serial.printf("FAIL %s\n", err.c_str());
+    }
+  } else if (cmd.startsWith("DEL ")) {
+    String path = cmd.substring(4); path.trim();
+    bool ok = audioSys.deleteWavFile(path.c_str());
+    Serial.println(ok ? "DEL_OK" : "DEL_FAIL");
   } else if (cmd.startsWith("m")) {
     int m = cmd.substring(1).toInt();
     if (m >= 0 && m < MOOD_COUNT) {
       if (xSemaphoreTake(gStateMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
         gState.mood = (BenderMood)m;
+        gState.lastPhysicsMood = MOOD_COUNT;
         gState.shockTimer = 0.0f;
         xSemaphoreGive(gStateMutex);
       }
@@ -874,10 +1120,11 @@ void handleSerialCommands() {
 }
 
 void setup() {
+  Serial.setRxBufferSize(4096);
   Serial.begin(115200);
   delay(200);
   Serial.println("\n=============================================");
-  Serial.println("  BENDER EYES v2.7 TURBO + WIFI SD + OTA");
+  Serial.println("  BENDER EYES v3.0 VIVO + 20 MODOS + SD/OTA");
   Serial.println("=============================================");
 
   gStateMutex = xSemaphoreCreateMutex();

@@ -1,27 +1,40 @@
-=== COMO ADICIONAR MULTIPLAS FRASES DO BENDER (.MP3 -> .WAV) ===
+=== GUIA DE NOMES DE AUDIOS DO BENDER (v3.0 — 20 MODOS) ===
 
-1. Jogue seus arquivos .mp3 (ou .m4a / .wav) aqui dentro desta pasta "audios_mp3".
-2. De dois cliques em "Converter_MP3_para_WAV.bat" (na pasta Bender).
-   - Ele converte TUDO automaticamente para WAV 22050 Hz 16-bit PCM (volume otimizado!),
-     sem precisar instalar nada!
-   - Se o cartao MicroSD estiver plugado no PC, ele ja copia tudo para \bender\ automaticamente!
+COMO FUNCIONA A REPRODUCAO DE AUDIOS:
+1. Formato ideal: WAV PCM 16-bit, Mono, 22050 Hz (o painel web Wi-Fi e o
+   Converter_MP3_para_WAV.bat ja convertem qualquer MP3/M4A/OGG/WAV
+   automaticamente para esse padrao!).
+2. Pasta no MicroSD: /bender/  (suporta ate 96 arquivos .wav!).
+3. Nomes para cada expressao (multiplas frases aleatorias sem repetir!):
+   Salve como <modo>.wav, <modo>_1.wav, <modo>_2.wav, <modo>_3.wav...
+   Exemplo: angry.wav, angry_1.wav, angry_2.wav, angry_3.wav
 
-=== NOMES PARA MULTIPLAS FRASES ALEATORIAS POR EXPRESSAO ===
-O Bender sorteia automaticamente entre todas as variacoes de cada modo (sem repetir a mesma seguida!):
+LISTA COMPLETA DE NOMES-CHAVE (MODOS):
+- boot.wav           -> Ao ligar o Bender
+- antenna_shock.wav  -> Segurar a antena (choque eletrico)
+- normal.wav         -> 0: Entediado (Classico)
+- suspicious.wav     -> 1: Desconfiado
+- angry.wav          -> 2: Bravo
+- drunk.wav          -> 3: Bebado
+- money.wav          -> 4: Dinheiro ($)
+- hypno.wav          -> 5: Hipnotizado
+- terminator.wav     -> 6: Kill All Humans (Exterminador)
+- fire.wav           -> 7: Fogo / Charuto
+- equalizer.wav      -> 8: Musica / Equalizador (reage ao som real!)
+- shocked.wav        -> 9: Assustado
+- sleep.wav          -> 10: Dormindo
+- happy.wav          -> 11: Feliz / Rindo
+- love.wav           -> 12: Apaixonado (Coracoes)
+- cool.wav           -> 13: Deal With It (Oculos escuros)
+- wink.wav           -> 14: Piscadela sarcastica
+- dizzy.wav          -> 15: Tonto / Nocaute (X X)
+- matrix.wav         -> 16: Matrix (chuva verde)
+- loading.wav        -> 17: Carregando / Pensando
+- glitch.wav         -> 18: Erro / Glitch
+- eureka.wav         -> 19: Show sincronizado 22s "Ah! Agora eu entendi!"
 
-  Ao ligar:           boot.wav, boot_1.wav, boot_2.wav ...
-  Choque na antena:   antenna_shock.wav, antenna_shock_1.wav, antenna_shock_2.wav ...
-  Entediado:          normal.wav, normal_1.wav, normal_2.wav ...
-  Desconfiado:        suspicious.wav, suspicious_1.wav ...
-  Bravo:              angry.wav, angry_1.wav, angry_2.wav ...
-  Bebado:             drunk.wav, drunk_1.wav, drunk_2.wav ...
-  Dinheiro ($):       money.wav, money_1.wav ...
-  Hipnotizado:        hypno.wav, hypno_1.wav ...
-  Kill All Humans:    terminator.wav, terminator_1.wav ...
-  Fogo / Charuto:     fire.wav, fire_1.wav ...
-  Musica / EQ:        equalizer.wav, equalizer_1.wav, equalizer_2.wav ...
-  Assustado:          shocked.wav, shocked_1.wav ...
-  Dormindo:           sleep.wav, sleep_1.wav ...
-
-Qualquer outro .wav com outro nome tambem aparece no Painel Web (http://192.168.4.1)
-e entra no botao "Falar Aleatorio"!
+DICA:
+- No painel web Wi-Fi (http://192.168.4.1), voce NAO precisa decorar
+  esses nomes: basta escolher a expressao na lista e subir o MP3/WAV!
+- Arquivos com qualquer outro nome (ex: musica.wav) tambem aparecem
+  para tocar no painel web e entram no botao "Falar" / "Tagarela"!
