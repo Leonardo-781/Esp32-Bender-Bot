@@ -952,7 +952,7 @@ void setupWebServer() {
     }
   );
 
-  server.on("/api/wifi", HTTP_GET, []() {
+  server.on("/api/wifi", HTTP_POST, []() {
     if (server.hasArg("ssid")) {
       prefs.begin("bender", false);
       prefs.putString("ssid", server.arg("ssid"));
@@ -987,8 +987,8 @@ void setupWiFi() {
 
   IPAddress apIp = WiFi.softAPIP();
   dnsServer.start(53, "*", apIp);
-  Serial.printf("[WIFI] AP active: SSID='%s' PASS='%s' IP=%s\n",
-                AP_SSID, AP_PASS, apIp.toString().c_str());
+  Serial.printf("[WIFI] AP active: SSID='%s' IP=%s\n",
+                AP_SSID, apIp.toString().c_str());
 
   if (savedSsid.length() > 0) {
     Serial.printf("[WIFI] Connecting to '%s'...\n", savedSsid.c_str());

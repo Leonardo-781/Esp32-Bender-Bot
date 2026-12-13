@@ -1,4 +1,4 @@
-# Arquivos 3D originais do MakerWorld (grandes / licença padrão MakerWorld — baixar no link oficial no README)
+# Arquivos 3D originais/modificados do MakerWorld (grandes / licença padrão MakerWorld — baixar no link oficial no README)
 *.obj
 *.zip
 pecas/
@@ -9,7 +9,18 @@ audios_mp3/*.m4a
 audios_mp3/*.wav
 audios_mp3/*.ogg
 audios_mp3/*.wma
+audios_mp3/*.flac
+audios_mp3/*.aac
+audios_mp3/*.webm
 audios_wav_prontos/
+
+# Credenciais, segredos e configurações locais
+secrets.h
+*.local.h
+.env
+.env.*
+*.key
+*.pem
 
 # Arquivos de build e sistema
 build/

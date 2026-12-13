@@ -59,9 +59,9 @@ Cabeça animatrônica interativa do **Bender Bending Rodríguez** (*Futurama*) i
   - Sobe ponto de acesso próprio **`Bender-WiFi`** (senha `bender123`, IP `http://192.168.4.1` + `http://bender.local` + Portal Cativo)
   - Opção para salvar o **Wi-Fi da casa** na Flash (NVS), mantendo o AP como reserva
   - Troca de expressões, **pad táctil para guiar o olhar ao vivo**, **Auto-Humor**, **gerenciador de áudios SD via Wi-Fi**, **controle de volume / Tagarela**, **BPM**, modo da Antena Touch, **atualização de firmware via Wi-Fi (OTA `.bin`)** e calibração das telas salvos na Flash
-- **Motor Gráfico v2.7 Turbo Dual-CS (Dual-Core FreeRTOS, zero bibliotecas externas!):**
-  - **Core 1:** física dos olhos + renderização pré-swapped (`SPI.writeBytes` a `40 MHz`) com recorte circular, *dirty-strip skipping* (**~60 FPS** modos clássicos) e **broadcast simultâneo Dual-CS** (**~24–28 FPS** no Hipnotizado, Fogo e Equalizador!)
-  - **Core 0:** streaming `.wav` via I2S DMA + leitura MicroSD (`HSPI` separado), servidor Web Wi-Fi, portal cativo, leitura do Touch e comandos Serial
+- **Motor Gráfico v3.0 Turbo Dual-CS (Dual-Core FreeRTOS, zero bibliotecas externas!):**
+  - **Core 1:** física natural dos olhos + renderização pré-swapped (`SPI.writeBytes` a `40 MHz`) com recorte circular, *dirty-strip skipping* (**~45–60 FPS** modos clássicos) e **broadcast simultâneo Dual-CS** (**~24–35 FPS** no Hipnotizado, Fogo, Equalizador, Matrix, Loading e Glitch!)
+  - **Core 0:** streaming `.wav` via I2S DMA + leitura/gravação MicroSD (`HSPI` separado), servidor Web Wi-Fi + Upload SD + OTA, portal cativo, leitura do Touch e comandos Serial
 
 ---
 
@@ -71,9 +71,11 @@ Cabeça animatrônica interativa do **Bender Bending Rodríguez** (*Futurama*) i
 | :--- | :---: | :--- |
 | **ESP32 DevKit v1** (30 ou 38 pinos) | 1 | Dual-Core 240 MHz (ESP32-WROOM-32) |
 | **Display TFT Redondo 1.28" GC9A01** (`240×240` SPI) | 2 | Encaixe exato no `Screen_Mount` (`Ø 32,5 mm`) |
+| **Amplificador I2S MAX98357A + Falante 3W (4–8 Ω)** | 1 | `LRC=D25`, `BCLK=D26`, `DIN=D27` (`VIN=5V`) |
+| **Módulo Leitor MicroSD SPI (6 pinos)** + Cartão FAT32 | 1 | HSPI seguro: `SCK=D14`, `MOSI=D13`, `MISO=D16`, `CS=D17` |
+| **Fio de cobre esmaltado (~18 cm)** *(ou TTP223)* | 1 | Ligado direto no `GPIO 32` (antena touch interna!) |
+| **Capacitores anti-ruído** (`220–470 µF` + `2× 100 nF`) | 3 | Filtragem no `5V`/`3V3` para áudio limpo sem chiado |
 | **Jumpers / Fios curtos (< 15 cm)** | ~15 | Fios curtos garantem sinal SPI limpo |
-| **Módulo Sensor Touch TTP223** | 1 | `VCC`→`3V3`, `GND`→`GND`, `I/O`→`GPIO 32` |
-| **DFPlayer Mini** ou **MAX98357A + Falante 3W** *(futuro)* | 1 | Expansão de voz/frases do Bender |
 
 ---
 
@@ -165,15 +167,17 @@ Ao separar o `Bender.obj` em objetos individuais, imprima por cor:
 
 ### Via `arduino-cli`
 ```powershell
-arduino-cli compile --upload -p COM25 --fqbn esp32:esp32:esp32 .\BenderEyes
+# Substitua COM3 pela porta serial do seu ESP32
+arduino-cli compile --upload -p COM3 --fqbn esp32:esp32:esp32 .\BenderEyes
 ```
 
 ### Comandos pelo Monitor Serial (`115200 baud`)
-- `m0` até `m10` — troca direta de expressão (`m7` = Fogo/Charuto, `m8` = Equalizador)
-- `b` — piscar
-- `s` — simular toque/choque na antena
-- `c` — recalibrar baseline do sensor touch (`GPIO 32`)
-- `i` — retorna JSON com FPS, RAM livre, humor atual e leitura do touch
+- `m0` até `m19` — troca direta de expressão (`m7` = Fogo, `m8` = Equalizador, `m19` = Show 22s *Agora eu Entendi!*)
+- `n` — próxima expressão | `b` — piscar | `s` — choque elétrico na antena
+- `r` — tocar frase aleatória do SD | `a` — testar falante | `v0..100` — ajustar volume
+- `sd` — remontar e listar arquivos do MicroSD | `d` — diagnóstico completo SD + MAX98357A
+- `t` — leitura ao vivo da antena touch | `c` — recalibrar baseline do touch (`GPIO 32`)
+- `i` — retorna JSON com FPS, RAM livre, humor atual, status SD/I2S e leitura do touch
 
 ---
 
@@ -182,19 +186,19 @@ arduino-cli compile --upload -p COM25 --fqbn esp32:esp32:esp32 .\BenderEyes
 ```text
 Esp32-Bender-Bot/
 ├── BenderEyes/
-│   ├── BenderEyes.ino    # Loop Dual-Core FreeRTOS, Wi-Fi AP/STA, Captive Portal, Touch Duplo, Serial
+│   ├── BenderEyes.ino    # Loop Dual-Core FreeRTOS, Física Viva v3.0, Show Eureka, Wi-Fi AP/STA, SD Upload & OTA
 │   ├── config.h          # Pinagem completa (GC9A01, MAX98357A, MicroSD HSPI, Antena Touch)
-│   ├── bender_state.h    # Presets das 11 expressões, estado de áudio e física de sacadas/mola
-│   ├── audio_sd.h        # Motor I2S DMA + MicroSD WAV multi-frase aleatória + Auto-Mute + Synth
-│   ├── eye_renderer.h    # Motor gráfico 240x240 Dual-CS Turbo (60 FPS clássico / 25-28 FPS FX + EQ reativo)
-│   └── web_ui.h          # Painel de controle web mobile embarcado em PROGMEM
+│   ├── bender_state.h    # Presets das 20 expressões, estado de áudio e física orgânica de olhos
+│   ├── audio_sd.h        # Motor I2S DMA + MicroSD WAV multi-frase aleatória + Auto-Mute + Upload/Delete + Synth
+│   ├── eye_renderer.h    # Motor gráfico 240x240 Dual-CS Turbo (60 FPS clássico / 25-35 FPS FX + EQ reativo)
+│   └── web_ui.h          # Painel web mobile offline com conversor MP3->WAV no navegador, Gerenciador SD e OTA
 ├── pcb/
 │   ├── Bender_PCB_MAX98357A_SD_*.*          # PCB v2: MAX98357A + MicroSD + Antena Touch (A4 1:1, PNG, SVG, Guia)
 │   └── Bender_PCB_Toner_Transfer_A4_1x1.*   # PCB v1: DFPlayer Mini + TTP223 (A4 1:1, PNG, SVG, Guia)
 ├── tools/
 │   └── converter_mp3_para_wav.ps1           # Conversor nativo Windows MP3 -> WAV 22050Hz 16-bit + cópia p/ SD
 ├── Converter_MP3_para_WAV.bat               # Atalho 1-clique / arrastar-e-soltar para converter áudios
-├── audios_mp3/LEIA_ME_NOMES.txt             # Guia de nomes para múltiplas frases aleatórias por humor
+├── audios_mp3/LEIA_ME_NOMES.txt             # Guia completo de nomes dos 20 modos para múltiplas frases aleatórias
 ├── docs/
 │   ├── index.html            # Simulador interativo dos olhos (pronto para GitHub Pages)
 │   └── bender_eyes_demo.gif  # Animação dos olhos exibida no topo do README
@@ -205,9 +209,10 @@ Esp32-Bender-Bot/
 ---
 
 ## 🗺️ Próximos Passos / Roadmap
-- [ ] Ativar frases icônicas do Bender via **DFPlayer Mini** ou **I2S MAX98357A** sincronizadas com as expressões e toque na antena
-- [ ] Modificar STL da antena (`Aerial` + `Aerial_sphere`) com canal interno `Ø 3,5 mm` para passagem limpa do fio do touch capacitivo
-- [ ] Adicionar LEDs na grade da boca sincronizados com a fala e/ou charuto com brasa em PWM
+- [x] Áudio real via **I2S MAX98357A + MicroSD** com múltiplas frases aleatórias, Auto-Mute, Equalizador reativo e Show sincronizado
+- [x] Upload e exclusão de áudios no cartão SD direto pelo **Wi-Fi** (com conversão MP3→WAV offline no navegador) + **OTA sem fio**
+- [x] **20 expressões** + física natural de olhos (acompanhamento de pálpebras, micro-expressões e reação à voz)
+- [ ] Adicionar fita LED RGB **WS2812B** (`GPIO 33`) atrás da grade da boca sincronizada com a voz (`audioLiveLevel`)
 - [ ] Integração com sensor de presença para acordar o Bender automaticamente
 
 ---

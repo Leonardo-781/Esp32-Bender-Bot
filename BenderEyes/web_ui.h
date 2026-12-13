@@ -472,10 +472,16 @@ async function uploadOta(){
 }
 
 async function saveWifi(){
-  const s=encodeURIComponent($('wSsid').value.trim());
-  const p=encodeURIComponent($('wPass').value);
+  const s=$('wSsid').value.trim();
+  const p=$('wPass').value;
   if(!s){alert('Digite o nome da rede Wi-Fi');return;}
-  await api(`/api/wifi?ssid=${s}&pass=${p}`);
+  try{
+    await fetch('/api/wifi',{
+      method:'POST',
+      headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:`ssid=${encodeURIComponent(s)}&pass=${encodeURIComponent(p)}`
+    });
+  }catch(e){}
   alert('Wi-Fi salvo! O Bender vai reiniciar para conectar.');
 }
 

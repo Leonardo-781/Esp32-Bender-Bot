@@ -45,7 +45,7 @@
 #define PIN_DF_TX           17
 
 // ============================================================
-// WI-FI ACCESS POINT DEFAULTS
+// WI-FI ACCESS POINT DEFAULTS (altere a senha antes de usar em locais publicos)
 // ============================================================
 #define AP_SSID           "Bender-WiFi"
 #define AP_PASS           "bender123"
