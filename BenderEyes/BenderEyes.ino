@@ -14,6 +14,7 @@
 #include <DNSServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <Update.h>
 #include "config.h"
 #include "bender_state.h"
 #include "eye_renderer.h"
@@ -659,8 +660,109 @@ void setupWebServer() {
   });
 
   server.on("/api/wavs", HTTP_GET, []() {
-    server.send(200, "application/json", audioSys.getWavListJson());
+    bool detail = server.hasArg("detail") && server.arg("detail").toInt() != 0;
+    server.send(200, "application/json", audioSys.getWavListJson(detail));
   });
+
+  // Wi-Fi SD Card WAV Upload (streaming directly to /bender/ on MicroSD!)
+  static bool     gUpOk    = false;
+  static String   gUpPath  = "";
+  static String   gUpErr   = "";
+  static uint32_t gUpBytes = 0;
+
+  server.on("/api/sd/upload", HTTP_POST,
+    []() {
+      if (gUpOk) {
+        String resp = "{\"ok\":1,\"path\":\"" + gUpPath + "\",\"bytes\":" + String((unsigned long)gUpBytes) + "}";
+        server.send(200, "application/json", resp);
+        if (server.hasArg("play") && server.arg("play").toInt() != 0 && gUpPath.length() > 0) {
+          audioSys.playFile(gUpPath.c_str());
+        }
+      } else {
+        String err = gUpErr.length() > 0 ? gUpErr : String("Falha no upload para o SD");
+        err.replace("\"", "'");
+        server.send(400, "application/json", "{\"ok\":0,\"err\":\"" + err + "\"}");
+      }
+    },
+    []() {
+      HTTPUpload& up = server.upload();
+      if (up.status == UPLOAD_FILE_START) {
+        gUpOk = false; gUpPath = ""; gUpErr = ""; gUpBytes = 0;
+        String mode = server.hasArg("mode") ? server.arg("mode") : String("custom");
+        gUpOk = audioSys.uploadBegin(mode.c_str(), up.filename.c_str(), gUpPath, gUpErr);
+      } else if (up.status == UPLOAD_FILE_WRITE) {
+        if (gUpOk) {
+          gUpOk = audioSys.uploadWrite(up.buf, up.currentSize, gUpErr);
+        }
+      } else if (up.status == UPLOAD_FILE_END) {
+        gUpOk = audioSys.uploadEnd(gUpOk, gUpPath, gUpBytes, gUpErr);
+      } else if (up.status == UPLOAD_FILE_ABORTED) {
+        String tmpP, tmpE; uint32_t tmpB = 0;
+        audioSys.uploadEnd(false, tmpP, tmpB, tmpE);
+        gUpOk = false;
+        gUpErr = "Upload interrompido";
+      }
+    }
+  );
+
+  // Wi-Fi SD Card WAV Delete
+  server.on("/api/sd/delete", HTTP_ANY, []() {
+    if (!server.hasArg("f")) {
+      server.send(400, "application/json", "{\"ok\":0,\"err\":\"Arquivo nao informado\"}");
+      return;
+    }
+    bool ok = audioSys.deleteWavFile(server.arg("f").c_str());
+    server.send(ok ? 200 : 400, "application/json", ok ? "{\"ok\":1}" : "{\"ok\":0,\"err\":\"Nao foi possivel apagar\"}");
+  });
+
+  // Wi-Fi OTA Firmware Update (.bin) — update ESP32 even with Bender's head sealed!
+  static bool   gOtaOk  = false;
+  static String gOtaErr = "";
+
+  server.on("/api/ota", HTTP_POST,
+    []() {
+      if (gOtaOk) {
+        server.send(200, "application/json", "{\"ok\":1}");
+        delay(500);
+        ESP.restart();
+      } else {
+        String err = gOtaErr.length() > 0 ? gOtaErr : String("Falha na gravacao OTA");
+        err.replace("\"", "'");
+        server.send(400, "application/json", "{\"ok\":0,\"err\":\"" + err + "\"}");
+      }
+    },
+    []() {
+      HTTPUpload& up = server.upload();
+      if (up.status == UPLOAD_FILE_START) {
+        gOtaOk = false; gOtaErr = "";
+        audioSys.stop();
+        Serial.printf("[OTA] Starting update: %s\n", up.filename.c_str());
+        if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
+          gOtaErr = Update.errorString();
+        } else {
+          gOtaOk = true;
+        }
+      } else if (up.status == UPLOAD_FILE_WRITE) {
+        if (gOtaOk && Update.write(up.buf, up.currentSize) != up.currentSize) {
+          gOtaOk = false;
+          gOtaErr = Update.errorString();
+        }
+      } else if (up.status == UPLOAD_FILE_END) {
+        if (gOtaOk) {
+          if (Update.end(true)) {
+            Serial.printf("[OTA] Update OK (%u bytes)! Rebooting...\n", up.totalSize);
+          } else {
+            gOtaOk = false;
+            gOtaErr = Update.errorString();
+          }
+        }
+      } else if (up.status == UPLOAD_FILE_ABORTED) {
+        Update.abort();
+        gOtaOk = false;
+        gOtaErr = "OTA cancelado";
+      }
+    }
+  );
 
   server.on("/api/wifi", HTTP_GET, []() {
     if (server.hasArg("ssid")) {
@@ -775,7 +877,7 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.println("\n=============================================");
-  Serial.println("  BENDER EYES v2.5 TURBO + AUDIO + MICROSD");
+  Serial.println("  BENDER EYES v2.7 TURBO + WIFI SD + OTA");
   Serial.println("=============================================");
 
   gStateMutex = xSemaphoreCreateMutex();
@@ -806,12 +908,13 @@ void loop() {
   uint32_t nowMs = millis();
   if (gApActive) dnsServer.processNextRequest();
   server.handleClient();
+  audioSys.checkUploadWatchdog();
   pollTouchSensor(nowMs);
   handleSerialCommands();
 
   // Optional "Bender Tagarela" (Auto-Talk): plays a random SD phrase every 20..38s when idle!
   static uint32_t nextAutoTalkMs = 22000;
-  if (gState.autoTalk && gState.audioEnabled && !gState.audioPlaying && nowMs >= nextAutoTalkMs) {
+  if (gState.autoTalk && gState.audioEnabled && !gState.audioPlaying && !audioSys.isUploading() && nowMs >= nextAutoTalkMs) {
     nextAutoTalkMs = nowMs + 20000 + (esp_random() % 18000);
     audioSys.playRandom();
   }

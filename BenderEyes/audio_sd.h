@@ -125,14 +125,22 @@ public:
     enqueueCmd(4, "");
   }
 
-  String getWavListJson() {
+  String getWavListJson(bool detailed = false) {
     String j = "[";
     if (_sdMutex && xSemaphoreTake(_sdMutex, pdMS_TO_TICKS(200)) == pdTRUE) {
       for (uint8_t i = 0; i < _wavCount; i++) {
         if (i > 0) j += ",";
-        j += "\"";
-        j += _wavPaths[i];
-        j += "\"";
+        if (detailed) {
+          j += "{\"p\":\"";
+          j += _wavPaths[i];
+          j += "\",\"kb\":";
+          j += (unsigned long)((_wavSizes[i] + 512) / 1024);
+          j += "}";
+        } else {
+          j += "\"";
+          j += _wavPaths[i];
+          j += "\"";
+        }
       }
       xSemaphoreGive(_sdMutex);
     }
@@ -140,11 +148,194 @@ public:
     return j;
   }
 
+  // ---- Wi-Fi SD Card File Manager (Thread-Safe Upload & Delete) ----
+  bool uploadBegin(const char* modeArg, const char* rawFilename, String& outSavedPath, String& outErr) {
+    outSavedPath = "";
+    outErr = "";
+    if (!_sdOk) mountSD();
+    if (!_sdOk) {
+      outErr = "Cartao MicroSD nao detectado";
+      return false;
+    }
+
+    _uploadActive = true;
+    _stopReq = true;
+    for (int i = 0; i < 60 && _playing; i++) delay(10);
+
+    if (!_sdMutex || xSemaphoreTake(_sdMutex, pdMS_TO_TICKS(1000)) != pdTRUE) {
+      _uploadActive = false;
+      outErr = "Cartao SD ocupado";
+      return false;
+    }
+
+    if (_uploadFile) {
+      _uploadFile.close();
+    }
+
+    if (!SD.exists("/bender")) {
+      SD.mkdir("/bender");
+    }
+
+    String mode = modeArg ? String(modeArg) : String("");
+    mode.trim();
+    mode.toLowerCase();
+
+    String dest = "";
+    if (isKnownEventMode(mode)) {
+      String candidate = "/bender/" + mode + ".wav";
+      if (!SD.exists(candidate)) {
+        dest = candidate;
+      } else {
+        for (int n = 1; n <= 40; n++) {
+          candidate = "/bender/" + mode + "_" + String(n) + ".wav";
+          if (!SD.exists(candidate)) {
+            dest = candidate;
+            break;
+          }
+        }
+        if (dest.length() == 0) dest = "/bender/" + mode + "_extra.wav";
+      }
+    } else {
+      String stem = sanitizeStem(rawFilename);
+      dest = "/bender/" + stem + ".wav";
+    }
+
+    _uploadFile = SD.open(dest, FILE_WRITE);
+    if (!_uploadFile) {
+      xSemaphoreGive(_sdMutex);
+      _uploadActive = false;
+      outErr = "Falha ao criar arquivo no SD";
+      return false;
+    }
+
+    _uploadPath   = dest;
+    _uploadBytes  = 0;
+    _uploadLastMs = millis();
+    outSavedPath  = dest;
+    xSemaphoreGive(_sdMutex);
+
+    Serial.printf("[SD-UP] Starting upload -> %s\n", dest.c_str());
+    return true;
+  }
+
+  bool uploadWrite(const uint8_t* data, size_t len, String& outErr) {
+    if (len == 0) return true;
+    if (!_uploadActive || !_uploadFile) {
+      outErr = "Upload nao iniciado";
+      return false;
+    }
+    if (_uploadBytes + len > MAX_UPLOAD_BYTES) {
+      outErr = "Arquivo excede o limite de 6 MB";
+      return false;
+    }
+    if (!_sdMutex || xSemaphoreTake(_sdMutex, pdMS_TO_TICKS(800)) != pdTRUE) {
+      outErr = "Timeout de acesso ao SD";
+      return false;
+    }
+    size_t written = _uploadFile.write(data, len);
+    _uploadBytes += written;
+    _uploadLastMs = millis();
+    xSemaphoreGive(_sdMutex);
+
+    if (written != len) {
+      outErr = "Erro ao gravar no SD (espaco insuficiente?)";
+      return false;
+    }
+    return true;
+  }
+
+  bool uploadEnd(bool ok, String& outSavedPath, uint32_t& outBytes, String& outErr) {
+    outSavedPath = _uploadPath;
+    outBytes = _uploadBytes;
+
+    if (!_sdMutex || xSemaphoreTake(_sdMutex, pdMS_TO_TICKS(1200)) != pdTRUE) {
+      _uploadActive = false;
+      outErr = "Timeout ao finalizar SD";
+      return false;
+    }
+
+    if (_uploadFile) {
+      _uploadFile.flush();
+      _uploadFile.close();
+    }
+
+    if (ok && _uploadBytes >= 44 && _uploadPath.length() > 0) {
+      File chk = SD.open(_uploadPath, FILE_READ);
+      uint8_t hdr[12] = { 0 };
+      bool validHdr = (chk && chk.read(hdr, 12) == 12 &&
+                       memcmp(hdr, "RIFF", 4) == 0 && memcmp(hdr + 8, "WAVE", 4) == 0);
+      if (chk) chk.close();
+      if (!validHdr) {
+        ok = false;
+        outErr = "Arquivo nao e um WAV PCM valido";
+      }
+    } else if (ok) {
+      ok = false;
+      outErr = "Arquivo WAV vazio ou incompleto";
+    }
+
+    if (!ok && _uploadPath.length() > 0 && SD.exists(_uploadPath)) {
+      SD.remove(_uploadPath);
+    }
+
+    if (ok) {
+      scanWavFilesLocked();
+      Serial.printf("[SD-UP] Saved OK: %s (%lu bytes, total WAVs=%u)\n",
+                    _uploadPath.c_str(), (unsigned long)_uploadBytes, _wavCount);
+    } else {
+      Serial.printf("[SD-UP] Aborted/Failed: %s (%s)\n", _uploadPath.c_str(), outErr.c_str());
+    }
+
+    _uploadPath   = "";
+    _uploadBytes  = 0;
+    _uploadActive = false;
+    xSemaphoreGive(_sdMutex);
+
+    syncStateTelemetry();
+    return ok;
+  }
+
+  void checkUploadWatchdog() {
+    if (_uploadActive && (millis() - _uploadLastMs > 15000UL)) {
+      String p, e; uint32_t b = 0;
+      uploadEnd(false, p, b, e);
+      Serial.println("[SD-UP] Watchdog cleaned up stalled upload");
+    }
+  }
+
+  bool deleteWavFile(const char* path) {
+    if (!path || path[0] != '/' || !_sdOk || _uploadActive) return false;
+    String p(path);
+    if (p.indexOf("..") >= 0) return false;
+    String low = p; low.toLowerCase();
+    if (!low.endsWith(".wav")) return false;
+
+    _stopReq = true;
+    for (int i = 0; i < 40 && _playing; i++) delay(10);
+
+    bool removed = false;
+    if (_sdMutex && xSemaphoreTake(_sdMutex, pdMS_TO_TICKS(800)) == pdTRUE) {
+      if (SD.exists(p)) {
+        removed = SD.remove(p);
+        if (removed) {
+          scanWavFilesLocked();
+          Serial.printf("[SD] Deleted WAV: %s (remaining=%u)\n", p.c_str(), _wavCount);
+        }
+      }
+      xSemaphoreGive(_sdMutex);
+    }
+    syncStateTelemetry();
+    return removed;
+  }
+
   bool isI2sReady() const { return _i2sOk; }
   bool isSdReady()  const { return _sdOk;  }
+  bool isUploading() const { return _uploadActive; }
   const char* getCardTypeStr() const { return cardTypeName(_sdCardType); }
 
 private:
+  static constexpr uint32_t MAX_UPLOAD_BYTES = 6UL * 1024UL * 1024UL;
+
   I2SClass _i2s;
   SPIClass _sdSpi = SPIClass(HSPI);
   TaskHandle_t _taskHandle = nullptr;
@@ -159,11 +350,58 @@ private:
   uint32_t _curRate = 22050;
   volatile bool _stopReq = false;
   volatile bool _playing = false;
+  volatile bool _uploadActive = false;
+
+  File _uploadFile;
+  String _uploadPath = "";
+  uint32_t _uploadBytes = 0;
+  uint32_t _uploadLastMs = 0;
 
   AudioCmd _pendingCmd = { 0, "" };
   String _wavPaths[MAX_WAV_LIST];
+  uint32_t _wavSizes[MAX_WAV_LIST] = { 0 };
   uint8_t _wavCount = 0;
   String _lastPlayedPath = "";
+
+  static bool isKnownEventMode(const String& m) {
+    static const char* const MODES[] = {
+      "boot", "antenna_shock", "normal", "suspicious", "angry", "drunk",
+      "money", "hypno", "terminator", "fire", "equalizer", "shocked", "sleep"
+    };
+    for (size_t i = 0; i < sizeof(MODES) / sizeof(MODES[0]); i++) {
+      if (m == MODES[i]) return true;
+    }
+    return false;
+  }
+
+  static String sanitizeStem(const char* raw) {
+    String s = raw ? String(raw) : String("clip");
+    int sl = s.lastIndexOf('/');
+    int bs = s.lastIndexOf('\\');
+    int cut = (sl > bs) ? sl : bs;
+    if (cut >= 0) s = s.substring(cut + 1);
+    int dot = s.lastIndexOf('.');
+    if (dot > 0) s = s.substring(0, dot);
+    s.toLowerCase();
+    String out;
+    out.reserve(28);
+    bool prevUs = false;
+    for (size_t i = 0; i < s.length() && out.length() < 26; i++) {
+      char c = s.charAt(i);
+      if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+        out += c;
+        prevUs = false;
+      } else if (c == '_' || c == ' ' || c == '.') {
+        if (!prevUs && out.length() > 0) {
+          out += '_';
+          prevUs = true;
+        }
+      }
+    }
+    while (out.endsWith("_")) out.remove(out.length() - 1);
+    if (out.length() == 0) out = "clip_" + String((unsigned long)(millis() % 10000));
+    return out;
+  }
 
   static const char* cardTypeName(uint8_t t) {
     switch (t) {
@@ -277,7 +515,9 @@ private:
             if (strcmp(dirPath, "/") == 0) name = "/" + name;
             else name = String(dirPath) + "/" + name;
           }
-          _wavPaths[_wavCount++] = name;
+          _wavPaths[_wavCount] = name;
+          _wavSizes[_wavCount] = (uint32_t)entry.size();
+          _wavCount++;
         }
       }
       entry.close();
@@ -291,11 +531,20 @@ private:
     scanDirLocked("/");
     if (SD.exists("/bender")) scanDirLocked("/bender");
     if (SD.exists("/wav"))    scanDirLocked("/wav");
+    // Simple alphabetical sort so files are nicely grouped in the Web UI
+    for (uint8_t i = 0; i + 1 < _wavCount; i++) {
+      for (uint8_t j = i + 1; j < _wavCount; j++) {
+        if (_wavPaths[j].compareTo(_wavPaths[i]) < 0) {
+          String tp = _wavPaths[i]; _wavPaths[i] = _wavPaths[j]; _wavPaths[j] = tp;
+          uint32_t ts = _wavSizes[i]; _wavSizes[i] = _wavSizes[j]; _wavSizes[j] = ts;
+        }
+      }
+    }
   }
 
   // Stream any 8-bit or 16-bit, Mono or Stereo PCM WAV file from MicroSD
   bool streamWavFile(const char* path) {
-    if (!_i2sOk || !_sdOk || !path) return false;
+    if (!_i2sOk || !_sdOk || !path || _uploadActive) return false;
     if (!_sdMutex || xSemaphoreTake(_sdMutex, pdMS_TO_TICKS(300)) != pdTRUE) return false;
 
     File f = SD.open(path, FILE_READ);
@@ -757,6 +1006,10 @@ private:
   void audioLoop() {
     for (;;) {
       ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50));
+      if (_uploadActive) {
+        if (_i2sActive) sleepI2s();
+        continue;
+      }
 
       AudioCmd cmd = { 0, "" };
       if (xSemaphoreTake(_cmdMutex, pdMS_TO_TICKS(20)) == pdTRUE) {

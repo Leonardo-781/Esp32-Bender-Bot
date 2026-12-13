@@ -43,12 +43,13 @@ Cabeça animatrônica interativa do **Bender Bending Rodríguez** (*Futurama*) i
   - **Equalizador reagindo ao áudio real:** quando uma música/fala `.wav` toca no modo `Música / EQ`, as 10 barras neon dançam sincronizadas com a energia real do som!
   - **Auto-Mute I2S (zero chiado em repouso)** + **Boost digital com limitador suave** + botão **🎲 Falar** e modo **🗣️ Tagarela** opcional no painel web
   - **Efeitos sintéticos embutidos** de reserva caso algum modo não tenha `.wav` no cartão SD
-  - **Conversor 1-clique MP3 → WAV incluso:** arraste seus `.mp3` para [`Converter_MP3_para_WAV.bat`](Converter_MP3_para_WAV.bat) (ou jogue em `audios_mp3/`) — converte nativamente no Windows sem instalar `ffmpeg` e já copia para o MicroSD!
-- **📱 Painel Web Mobile 100% Offline:**
+  - **Upload de Áudios direto pelo Wi-Fi (sem tirar o cartão SD!):** envie `.mp3`, `.m4a`, `.ogg`, `.flac` ou `.wav` direto do celular ou PC pela página do Bender — o próprio navegador converte para WAV 22 kHz Mono normalizado (100% offline, com opção de filtro **🤖 Voz Robô**!), auto-numera para múltiplas frases (`angry_2.wav`, `angry_3.wav`) e permite apagar arquivos com 1 clique!
+  - **Conversor 1-clique MP3 → WAV para PC incluso:** arraste seus `.mp3` para [`Converter_MP3_para_WAV.bat`](Converter_MP3_para_WAV.bat) (ou jogue em `audios_mp3/`) — converte nativamente no Windows sem instalar `ffmpeg` e já copia para o MicroSD!
+- **📱 Painel Web Mobile 100% Offline + OTA sem Fio:**
   - Sobe ponto de acesso próprio **`Bender-WiFi`** (senha `bender123`, IP `http://192.168.4.1` + `http://bender.local` + Portal Cativo)
   - Opção para salvar o **Wi-Fi da casa** na Flash (NVS), mantendo o AP como reserva
-  - Troca de expressões, **pad táctil para guiar o olhar ao vivo**, **Auto-Humor**, **controle de volume / frases do SD / Tagarela**, **BPM**, modo da Antena Touch, chave **Turbo 40 MHz / Seguro 24 MHz** e calibração das telas salvos na Flash
-- **Motor Gráfico v2.6 Turbo Dual-CS (Dual-Core FreeRTOS, zero bibliotecas externas!):**
+  - Troca de expressões, **pad táctil para guiar o olhar ao vivo**, **Auto-Humor**, **gerenciador de áudios SD via Wi-Fi**, **controle de volume / Tagarela**, **BPM**, modo da Antena Touch, **atualização de firmware via Wi-Fi (OTA `.bin`)** e calibração das telas salvos na Flash
+- **Motor Gráfico v2.7 Turbo Dual-CS (Dual-Core FreeRTOS, zero bibliotecas externas!):**
   - **Core 1:** física dos olhos + renderização pré-swapped (`SPI.writeBytes` a `40 MHz`) com recorte circular, *dirty-strip skipping* (**~60 FPS** modos clássicos) e **broadcast simultâneo Dual-CS** (**~24–28 FPS** no Hipnotizado, Fogo e Equalizador!)
   - **Core 0:** streaming `.wav` via I2S DMA + leitura MicroSD (`HSPI` separado), servidor Web Wi-Fi, portal cativo, leitura do Touch e comandos Serial
 
