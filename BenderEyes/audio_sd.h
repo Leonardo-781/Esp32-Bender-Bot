@@ -491,13 +491,17 @@ private:
     if (_i2s.txChan()) {
       i2s_channel_enable(_i2s.txChan());
       _i2sActive = true;
-      flushSilence(128); // Smooth wake-up (~6 ms silence) -> zero pop!
+      // ~55 ms silence so MAX98357A fully unmutes (t_ON ~25-30ms) BEFORE first syllable!
+      uint16_t preFrames = (uint16_t)((_curRate * 55UL) / 1000UL);
+      flushSilence(preFrames < 512 ? 512 : preFrames);
     }
   }
 
   void sleepI2s() {
     if (!_i2sOk || !_i2sActive) return;
-    flushSilence(256); // Smooth fade to silence before clock stop -> zero pop!
+    // Drain full ESP32 I2S DMA ring (~260 ms) BEFORE stopping clocks -> ZERO clipped phrase endings!
+    uint16_t drainFrames = (uint16_t)((_curRate * 260UL) / 1000UL);
+    flushSilence(drainFrames < 2048 ? 2048 : drainFrames);
     if (_i2s.txChan()) {
       i2s_channel_disable(_i2s.txChan()); // Stops BCLK/LRC -> MAX98357A enters dead-silent hardware sleep!
       _i2sActive = false;
@@ -709,7 +713,9 @@ private:
     f.close();
     xSemaphoreGive(_sdMutex);
     gState.audioLiveLevel = 0.0f;
-    sleepI2s();
+    if (!_stopReq) {
+      sleepI2s();
+    }
     _playing = false;
     syncStateTelemetry();
     return true;
@@ -818,10 +824,18 @@ private:
       synthSegment(110.0f, 155.0f, 160, 2, 0.55f);
       synthSegment(155.0f, 110.0f, 160, 2, 0.55f);
     } else if (strcmp(ev, "sleep") == 0) {
-      synthSegment(260.0f, 170.0f, 240, 0, 0.35f);
+      synthSegment(260.0f, 170.0f, 280, 0, 0.45f);
+    } else if (strcmp(ev, "love") == 0) {
+      synthSegment(440.0f, 587.3f, 120, 0, 0.60f);
+      synthPause(45);
+      synthSegment(587.3f, 880.0f, 200, 0, 0.65f);
+    } else if (strcmp(ev, "glitch") == 0) {
+      synthSegment(240.0f, 90.0f, 110, 3, 0.75f);
+      synthPause(30);
+      synthSegment(160.0f, 65.0f, 160, 3, 0.75f);
     } else {
-      // Subtle crisp robot UI chirp for normal/suspicious/drunk/equalizer
-      synthSegment(660.0f, 880.0f, 65, 0, 0.45f);
+      // Crisp robot UI chirp fallback
+      synthSegment(580.0f, 880.0f, 120, 0, 0.55f);
     }
 
     sleepI2s();
