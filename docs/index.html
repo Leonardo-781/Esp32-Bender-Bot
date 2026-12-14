@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ESP32 Bender Bot — Simulador dos Olhos (2× GC9A01 240×240)</title>
+  <title>ESP32 Bender Bot v3.0 — Simulador de Olhos (20 Modos) &amp; Áudio</title>
   <style>
     :root {
       --bg: #0b0e14;
@@ -15,6 +15,7 @@
       --accent: #f5d94e;
       --accent-fg: #0b0e14;
       --warn: #f0883e;
+      --ok: #3fb950;
       --cyan: #58a6ff;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -32,10 +33,10 @@
     }
     .container {
       width: 100%;
-      max-width: 720px;
+      max-width: 760px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 14px;
     }
     header {
       display: flex;
@@ -87,21 +88,20 @@
     }
     .repo-link:hover { border-color: var(--accent); }
 
-    /* Bender Visor Stage */
     .stage-card {
-      background: linear-gradient(180deg, rgba(28,35,48,0.7) 0%, rgba(16,21,30,0.9) 100%);
+      background: linear-gradient(180deg, rgba(28,35,48,0.72) 0%, rgba(16,21,30,0.92) 100%);
       border: 1px solid var(--border);
       border-radius: 20px;
-      padding: 24px 16px 20px;
+      padding: 22px 16px 18px;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 18px;
+      gap: 14px;
     }
     #stage {
       cursor: crosshair;
       touch-action: none;
-      padding: 6px;
+      padding: 4px;
     }
     .visor-shell {
       background: linear-gradient(180deg, #98a2ae 0%, #656f7b 48%, #474f59 100%);
@@ -138,21 +138,28 @@
       .visor-inner { padding: 10px 12px; gap: 10px; }
       canvas.eye-lcd { width: 136px; height: 136px; }
     }
+    .subtitle-bar {
+      min-height: 22px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--accent);
+      text-align: center;
+      letter-spacing: 0.01em;
+    }
 
-    /* Quick Action Bar */
     .actions-bar {
       width: 100%;
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
     .switch-lbl {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      font-size: 0.84rem;
+      font-size: 0.82rem;
       color: var(--muted);
       cursor: pointer;
       padding: 6px 10px;
@@ -164,13 +171,13 @@
 
     button {
       font: inherit;
-      font-size: 0.84rem;
+      font-size: 0.82rem;
       font-weight: 600;
       color: var(--text);
       background: var(--surface-2);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 8px 13px;
+      padding: 8px 12px;
       cursor: pointer;
       transition: transform 0.08s ease, border-color 0.15s ease, background-color 0.15s ease;
     }
@@ -186,16 +193,23 @@
       color: #ffb878;
     }
     button.warn-btn:hover { background: rgba(240, 136, 62, 0.14); }
+    button.eureka-btn {
+      grid-column: span 2;
+      border-color: rgba(245, 217, 78, 0.65);
+      color: #ffe47a;
+    }
+    button.eureka-btn.active {
+      color: var(--accent-fg);
+    }
 
-    /* Controls Card */
     .panel {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 16px;
+      padding: 15px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 12px;
     }
     .panel-title {
       font-size: 0.78rem;
@@ -205,30 +219,67 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
     }
     .mood-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(134px, 1fr));
       gap: 8px;
     }
     .slider-row {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       padding-top: 10px;
       border-top: 1px solid var(--border);
-      font-size: 0.84rem;
+      font-size: 0.83rem;
       color: var(--muted);
     }
     .slider-row input[type="range"] {
       flex: 1;
+      min-width: 110px;
       accent-color: var(--accent);
     }
     .slider-val {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       color: var(--text);
-      min-width: 64px;
+      min-width: 58px;
       text-align: right;
+    }
+    .vu-wrap {
+      width: 100%;
+      height: 8px;
+      background: #0b0e14;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .vu-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #00e5ff, #3fb950, #f5d94e, #ff4d4f);
+      transition: width 0.05s linear;
+    }
+    .file-lbl {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+    .file-lbl:hover { border-color: var(--accent); }
+    .file-lbl input { display: none; }
+    .audio-hint {
+      font-size: 0.76rem;
+      color: var(--muted);
+      line-height: 1.4;
     }
 
     footer {
@@ -250,8 +301,8 @@
   <div class="container">
     <header>
       <div class="title-group">
-        <h1>🤖 ESP32 Bender Bot</h1>
-        <p>Simulador em tempo real dos olhos 2× GC9A01 (240×240 RGB565)</p>
+        <h1>🤖 ESP32 Bender Bot <span class="pill" style="font-size:.7rem">v3.0</span></h1>
+        <p>Simulador ao vivo: 20 Expressões 2× GC9A01 (240×240) + Física Natural + Áudio Reativo</p>
       </div>
       <div class="badge-row">
         <span id="statusBadge" class="pill">Entediado • 60 FPS</span>
@@ -269,21 +320,23 @@
         </div>
       </div>
 
+      <div id="subtitleBar" class="subtitle-bar"></div>
+
       <div class="actions-bar">
         <label class="switch-lbl">
           <input id="trackCursor" type="checkbox" checked />
           <span>Seguir mouse / toque</span>
         </label>
         <button id="btnBlink">👁️ Piscar</button>
-        <button id="btnAntenna" class="warn-btn" title="Simula toque na antena capacitiva (GPIO 32)">⚡ Toque na Antena</button>
+        <button id="btnAntenna" class="warn-btn" title="Simula segurar a antena capacitiva (GPIO 32)">⚡ Choque Antena</button>
         <button id="btnAutoMood">🎲 Auto-Humor</button>
       </div>
     </section>
 
     <section class="panel">
       <div class="panel-title">
-        <span>11 Expressões &amp; Modos do Firmware ESP32</span>
-        <span id="moodHint" style="color: var(--accent);">Clássico Futurama</span>
+        <span>20 Expressões &amp; Modos do Firmware v3.0</span>
+        <span id="moodHint" style="color: var(--accent);">Clássico Futurama + Micro-expressões</span>
       </div>
 
       <div class="mood-grid" id="moodBar">
@@ -298,6 +351,15 @@
         <button data-mood="equalizer">🎵 Equalizador</button>
         <button data-mood="shocked">😱 Assustado</button>
         <button data-mood="sleep">😴 Dormindo</button>
+        <button data-mood="happy">😄 Feliz / Rindo</button>
+        <button data-mood="love">😍 Apaixonado</button>
+        <button data-mood="cool">😎 Deal With It</button>
+        <button data-mood="wink">😏 Piscadela</button>
+        <button data-mood="dizzy">😵 Tonto X X</button>
+        <button data-mood="matrix">💻 Matrix</button>
+        <button data-mood="loading">⏳ Carregando</button>
+        <button data-mood="glitch">⚠️ Erro / Glitch</button>
+        <button data-mood="eureka" class="eureka-btn">💡 Agora eu Entendi! (Show 22s)</button>
       </div>
 
       <div class="slider-row">
@@ -307,9 +369,40 @@
       </div>
     </section>
 
+    <section class="panel">
+      <div class="panel-title">
+        <span>🔊 Simulador de Áudio MAX98357A &amp; Olhos Reativos</span>
+        <span id="audioBadge" style="color: var(--ok);">Web Audio Pronto</span>
+      </div>
+
+      <div class="actions-bar" style="justify-content: flex-start;">
+        <label class="switch-lbl">
+          <input id="audioEnabled" type="checkbox" checked />
+          <span>🔊 Som Ativo</span>
+        </label>
+        <button id="btnTestSfx">🎵 Testar Falante</button>
+        <label class="file-lbl" title="Carrega um MP3/WAV local só no seu navegador para testar o Equalizador e olhos reagindo à voz!">
+          📂 Testar seu MP3 / WAV
+          <input id="localAudioFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg" />
+        </label>
+        <button id="btnStopAudio">⏹️ Parar</button>
+      </div>
+
+      <div class="slider-row" style="border-top:none; padding-top:0;">
+        <span>Volume</span>
+        <input id="volSlider" type="range" min="0" max="100" value="75" />
+        <span id="volVal" class="slider-val">75%</span>
+      </div>
+
+      <div class="vu-wrap"><div id="vuFill" class="vu-fill"></div></div>
+      <div id="audioHint" class="audio-hint">
+        Clique em qualquer expressão para ouvir o efeito sonoro simulado — ou carregue um <b>.mp3 / .wav</b> do seu dispositivo (100% local, sem envio) para ver as pálpebras e o <b>Equalizador</b> dançarem com o áudio real!
+      </div>
+    </section>
+
     <footer>
-      Mesma resolução (<code>240×240</code>), física de sacadas, piscada assimétrica, fogo celular e espectro estéreo do firmware em <code>BenderEyes/</code>.<br />
-      Hardware: <code>ESP32 DevKit v1</code> + <code>2× GC9A01 1.28" SPI</code> + <code>Antena Touch (GPIO 32)</code>.
+      Mesma resolução (<code>240×240</code>), física natural v3.0 (<em>eyelid tracking</em>, piscada acoplada, micro-expressões, brilho 3D), fogo celular, Matrix, show <em>Eureka</em> e espectro estéreo do firmware em <code>BenderEyes/</code>.<br />
+      Hardware: <code>ESP32 DevKit v1</code> + <code>2× GC9A01 1.28" SPI</code> + <code>MAX98357A I2S</code> + <code>MicroSD HSPI</code> + <code>Antena Touch (GPIO 32)</code>.
     </footer>
   </div>
 
@@ -322,29 +415,50 @@
     const trackCb = document.getElementById('trackCursor');
     const statusBadge = document.getElementById('statusBadge');
     const moodHint = document.getElementById('moodHint');
+    const subtitleBar = document.getElementById('subtitleBar');
     const bpmSlider = document.getElementById('bpmSlider');
     const bpmVal = document.getElementById('bpmVal');
     const btnAutoMood = document.getElementById('btnAutoMood');
+    const audioEnabledCb = document.getElementById('audioEnabled');
+    const volSlider = document.getElementById('volSlider');
+    const volVal = document.getElementById('volVal');
+    const vuFill = document.getElementById('vuFill');
+    const audioBadge = document.getElementById('audioBadge');
+    const audioHint = document.getElementById('audioHint');
 
     const MOOD_PRESETS = {
-      normal:     { label: 'Entediado',       hint: 'Clássico Futurama',           topL: 0.30, topR: 0.30, botL: 0.00, botR: 0.00, tiltL:  0.00, tiltR:  0.00, pupil: 44, jitter: 0.0, tint: [247, 236, 138] },
-      suspicious: { label: 'Desconfiado',     hint: 'Squint assimétrico',          topL: 0.44, topR: 0.37, botL: 0.31, botR: 0.29, tiltL:  0.05, tiltR: -0.02, pupil: 34, jitter: 0.0, tint: [247, 236, 138] },
-      angry:      { label: 'Bravo',           hint: 'Bite my shiny metal ass!',    topL: 0.36, topR: 0.36, botL: 0.14, botR: 0.14, tiltL:  0.28, tiltR: -0.28, pupil: 32, jitter: 2.2, tint: [252, 206, 130] },
-      drunk:      { label: 'Bêbado',          hint: 'Sem álcool = enferrujado',    topL: 0.50, topR: 0.33, botL: 0.13, botR: 0.06, tiltL: -0.15, tiltR:  0.09, pupil: 38, jitter: 0.6, tint: [246, 222, 150] },
-      money:      { label: 'Dinheiro $',      hint: 'Modo cassino & charutos',     topL: 0.16, topR: 0.16, botL: 0.00, botR: 0.00, tiltL: -0.05, tiltR:  0.05, pupil: 48, jitter: 0.0, tint: [250, 240, 145] },
-      hypno:      { label: 'Hipnotizado',     hint: 'All glory to the Hypnotoad',  topL: 0.06, topR: 0.06, botL: 0.00, botR: 0.00, tiltL:  0.00, tiltR:  0.00, pupil: 30, jitter: 0.0, tint: [247, 236, 138] },
-      terminator: { label: 'Kill All Humans', hint: 'Scanner Exterminador',        topL: 0.31, topR: 0.31, botL: 0.12, botR: 0.12, tiltL:  0.15, tiltR: -0.15, pupil: 36, jitter: 0.8, tint: [255,  72,  62] },
-      fire:       { label: 'Fogo / Charuto',  hint: 'Chamas celulares em tempo real', topL: 0.38, topR: 0.34, botL: 0.08, botR: 0.08, tiltL: -0.06, tiltR:  0.05, pupil: 38, jitter: 0.4, tint: [255, 196, 108] },
-      equalizer:  { label: 'Música / EQ',     hint: '10 barras neon estéreo + peak', topL: 0.08, topR: 0.08, botL: 0.00, botR: 0.00, tiltL:  0.00, tiltR:  0.00, pupil: 36, jitter: 0.0, tint: [ 20,  22,  32] },
-      shocked:    { label: 'Assustado',       hint: 'Olhos arregalados',           topL: 0.00, topR: 0.00, botL: 0.00, botR: 0.00, tiltL:  0.00, tiltR:  0.00, pupil: 20, jitter: 3.4, tint: [255, 248, 180] },
-      sleep:      { label: 'Dormindo',        hint: 'Standby / respiração suave',  topL: 0.55, topR: 0.55, botL: 0.48, botR: 0.48, tiltL:  0.00, tiltR:  0.00, pupil: 40, jitter: 0.0, tint: [220, 210, 125] },
+      normal:     { label: 'Entediado',       hint: 'Clássico Futurama + micro-expressões', topL: 0.30, topR: 0.30, botL: 0.00, botR: 0.00, tiltL:  0.00, tiltR:  0.00, pupil: 44, jitter: 0.0, tint: [247, 236, 138] },
+      suspicious: { label: 'Desconfiado',     hint: 'Squint assimétrico',                   topL: 0.44, topR: 0.37, botL: 0.31, botR: 0.29, tiltL:  0.05, tiltR: -0.02, pupil: 34, jitter: 0.0, tint: [247, 236, 138] },
+      angry:      { label: 'Bravo',           hint: 'Bite my shiny metal ass!',             topL: 0.36, topR: 0.36, botL: 0.14, botR: 0.14, tiltL:  0.28, tiltR: -0.28, pupil: 32, jitter: 2.2, tint: [252, 206, 130] },
+      drunk:      { label: 'Bêbado',          hint: 'Sem álcool = enferrujado',             topL: 0.50, topR: 0.33, botL: 0.13, botR: 0.06, tiltL: -0.15, tiltR:  0.09, pupil: 38, jitter: 0.6, tint: [246, 222, 150] },
+      money:      { label: 'Dinheiro $',      hint: 'Modo cassino & fortuna',               topL: 0.16, topR: 0.16, botL: 0.00, botR: 0.00, tiltL: -0.05, tiltR:  0.05, pupil: 48, jitter: 0.0, tint: [250, 240, 145] },
+      hypno:      { label: 'Hipnotizado',     hint: 'All glory to the Hypnotoad',           topL: 0.06, topR: 0.06, botL: 0.00, botR: 0.00, tiltL:  0.00, tiltR:  0.00, pupil: 30, jitter: 0.0, tint: [247, 236, 138] },
+      terminator: { label: 'Kill All Humans', hint: 'Scanner Exterminador',                 topL: 0.31, topR: 0.31, botL: 0.12, botR: 0.12, tiltL:  0.15, tiltR: -0.15, pupil: 36, jitter: 0.8, tint: [255,  72,  62] },
+      fire:       { label: 'Fogo / Charuto',  hint: 'Chamas celulares em tempo real',       topL: 0.38, topR: 0.34, botL: 0.08, botR: 0.08, tiltL: -0.06, tiltR:  0.05, pupil: 38, jitter: 0.4, tint: [255, 196, 108] },
+      equalizer:  { label: 'Música / EQ',     hint: '10 barras neon reativas ao som',       topL: 0.08, topR: 0.08, botL: 0.00, botR: 0.00, tiltL:  0.00, tiltR:  0.00, pupil: 36, jitter: 0.0, tint: [ 20,  22,  32] },
+      shocked:    { label: 'Assustado',       hint: 'Cadê os meus olhos?!',                 topL: 0.00, topR: 0.00, botL: 0.00, botR: 0.00, tiltL:  0.00, tiltR:  0.00, pupil: 20, jitter: 3.4, tint: [255, 248, 180] },
+      sleep:      { label: 'Dormindo',        hint: 'Sonhando com 0s, 1s e um 2',           topL: 0.55, topR: 0.55, botL: 0.48, botR: 0.48, tiltL:  0.00, tiltR:  0.00, pupil: 40, jitter: 0.0, tint: [220, 210, 125] },
+      happy:      { label: 'Feliz / Rindo',   hint: 'Arcos felizes ^ ^ pulando',            topL: 0.04, topR: 0.04, botL: 0.22, botR: 0.22, tiltL:  0.00, tiltR:  0.00, pupil: 42, jitter: 0.0, tint: [252, 242, 152] },
+      love:       { label: 'Apaixonado',      hint: 'Cala a boca, gata, eu sei!',           topL: 0.12, topR: 0.12, botL: 0.04, botR: 0.04, tiltL: -0.04, tiltR:  0.04, pupil: 48, jitter: 0.0, tint: [255, 232, 165] },
+      cool:       { label: 'Deal With It',    hint: 'Óculos escuros descendo + brilho',     topL: 0.24, topR: 0.24, botL: 0.00, botR: 0.00, tiltL:  0.00, tiltR:  0.00, pupil: 42, jitter: 0.0, tint: [247, 236, 138] },
+      wink:       { label: 'Piscadela',       hint: 'Sarcástico clássico',                  topL: 0.48, topR: 0.20, botL: 0.42, botR: 0.08, tiltL:  0.00, tiltR: -0.10, pupil: 42, jitter: 0.0, tint: [250, 238, 142] },
+      dizzy:      { label: 'Tonto / X X',     hint: 'X girando + estrelinhas',              topL: 0.14, topR: 0.18, botL: 0.05, botR: 0.05, tiltL: -0.08, tiltR:  0.08, pupil: 42, jitter: 1.2, tint: [236, 242, 150] },
+      matrix:     { label: 'Matrix',          hint: 'Chuva de código binário 0/1',          topL: 0.04, topR: 0.04, botL: 0.00, botR: 0.00, tiltL:  0.00, tiltR:  0.00, pupil: 36, jitter: 0.0, tint: [ 10,  26,  14] },
+      loading:    { label: 'Carregando',      hint: 'Cérebro processando...',               topL: 0.04, topR: 0.04, botL: 0.00, botR: 0.00, tiltL:  0.00, tiltR:  0.00, pupil: 36, jitter: 0.0, tint: [ 12,  18,  28] },
+      glitch:     { label: 'Erro / Glitch',   hint: 'Curto-circuito RGB + ERR',             topL: 0.04, topR: 0.04, botL: 0.00, botR: 0.00, tiltL:  0.00, tiltR:  0.00, pupil: 36, jitter: 2.5, tint: [ 28,  14,  24] },
+      eureka:     { label: 'Agora Entendi!',  hint: 'Show sincronizado 22s!',               topL: 0.00, topR: 0.00, botL: 0.00, botR: 0.00, tiltL:  0.00, tiltR:  0.00, pupil: 24, jitter: 0.0, tint: [255, 248, 175] },
     };
 
-    const AUTO_SHOW_MOODS = ['normal', 'suspicious', 'fire', 'drunk', 'angry', 'money', 'equalizer', 'normal'];
+    const AUTO_SHOW_MOODS = ['normal', 'suspicious', 'happy', 'cool', 'love', 'fire', 'drunk', 'angry', 'money', 'wink', 'dizzy', 'matrix', 'equalizer', 'normal'];
 
     let currentMood = 'normal';
+    let renderMood = 'normal';
+    let prevRenderMood = 'normal';
     let prevMoodBeforeShock = 'normal';
     let shockTimer = 0;
+    let eurekaTime = 0;
+    let moodElapsed = 0;
+    let eurekaFlash = 0;
     let autoMood = false;
     let autoMoodIdx = 0;
     let nextAutoMoodAt = performance.now() + 7000;
@@ -366,8 +480,189 @@
       nextSaccadeAt: performance.now() + 1400,
       pointerActive: false,
       pointerX: 0, pointerY: 0,
+      speechEnv: 0,
+      focusConv: 0,
+      microExpr: 0,
+      microExprTimer: 0,
+      nextMicroExprAt: performance.now() + 7000,
     };
 
+    // =========================================================================
+    // WEB AUDIO SIMULATOR (Procedural MAX98357A SFX + Local MP3/WAV Analyser!)
+    // =========================================================================
+    let audioCtx = null, masterGain = null, analyser = null, freqData = null, timeData = null;
+    let localAudioEl = null, localMediaSrc = null, localObjUrl = null;
+    let synthLevelBoost = 0;
+    let liveAudioLevel = 0;
+
+    function ensureAudio() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return false;
+        audioCtx = new AC();
+        masterGain = audioCtx.createGain();
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.72;
+        freqData = new Uint8Array(analyser.frequencyBinCount);
+        timeData = new Uint8Array(analyser.fftSize);
+        masterGain.gain.value = (+volSlider.value / 100) * 0.45;
+        masterGain.connect(analyser);
+        analyser.connect(audioCtx.destination);
+      }
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return true;
+    }
+
+    function playTone(f0, f1, dur, type = 'sine', delay = 0, gainVal = 0.45) {
+      if (!audioEnabledCb.checked || !ensureAudio()) return;
+      const now = audioCtx.currentTime + delay;
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f0, now);
+      if (f1 !== f0) osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), now + dur);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(gainVal, now + Math.min(0.02, dur * 0.25));
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(g); g.connect(masterGain);
+      osc.start(now); osc.stop(now + dur + 0.02);
+      synthLevelBoost = Math.max(synthLevelBoost, gainVal * 1.4);
+    }
+
+    function playNoise(dur, delay = 0, gainVal = 0.35, hpHz = 700) {
+      if (!audioEnabledCb.checked || !ensureAudio()) return;
+      const now = audioCtx.currentTime + delay;
+      const len = Math.floor(audioCtx.sampleRate * dur);
+      const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      const flt = audioCtx.createBiquadFilter();
+      flt.type = 'bandpass'; flt.frequency.value = hpHz;
+      const g = audioCtx.createGain();
+      g.gain.setValueAtTime(gainVal, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      src.connect(flt); flt.connect(g); g.connect(masterGain);
+      src.start(now); src.stop(now + dur + 0.02);
+      synthLevelBoost = Math.max(synthLevelBoost, gainVal * 1.6);
+    }
+
+    function playModeSfx(mood) {
+      if (!audioEnabledCb.checked) return;
+      if (mood === 'test') {
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => playTone(f, f, i === 3 ? 0.28 : 0.13, 'triangle', i * 0.14, 0.42));
+      } else if (mood === 'antenna_shock') {
+        playNoise(0.22, 0, 0.55, 2200);
+        playTone(150, 70, 0.24, 'sawtooth', 0, 0.45);
+        playNoise(0.24, 0.18, 0.50, 1800);
+        playTone(210, 85, 0.26, 'square', 0.22, 0.35);
+      } else if (mood === 'money') {
+        playTone(1318.5, 1318.5, 0.09, 'sine', 0, 0.42);
+        playTone(2093.0, 2093.0, 0.28, 'sine', 0.08, 0.48);
+      } else if (mood === 'terminator') {
+        playTone(1250, 1250, 0.08, 'sine', 0, 0.36);
+        playTone(1680, 1680, 0.12, 'sine', 0.11, 0.42);
+        playTone(240, 85, 0.28, 'sawtooth', 0.22, 0.28);
+      } else if (mood === 'angry') {
+        playTone(190, 95, 0.28, 'sawtooth', 0, 0.42);
+      } else if (mood === 'fire') {
+        playTone(2600, 1200, 0.04, 'square', 0, 0.30);
+        playNoise(0.45, 0.05, 0.42, 650);
+      } else if (mood === 'shocked') {
+        playTone(340, 1260, 0.18, 'sine', 0, 0.45);
+      } else if (mood === 'hypno') {
+        playTone(110, 165, 0.18, 'sawtooth', 0, 0.30);
+        playTone(165, 110, 0.22, 'sawtooth', 0.18, 0.30);
+        playTone(110, 165, 0.18, 'sawtooth', 0.40, 0.26);
+      } else if (mood === 'love') {
+        playTone(440, 587.3, 0.12, 'sine', 0, 0.38);
+        playTone(587.3, 880, 0.22, 'sine', 0.14, 0.42);
+      } else if (mood === 'happy') {
+        playTone(523.25, 659.25, 0.10, 'triangle', 0, 0.38);
+        playTone(659.25, 783.99, 0.14, 'triangle', 0.10, 0.42);
+      } else if (mood === 'cool') {
+        playTone(330, 220, 0.14, 'sawtooth', 0, 0.32);
+        playTone(440, 440, 0.24, 'triangle', 0.14, 0.38);
+      } else if (mood === 'dizzy') {
+        playTone(620, 240, 0.25, 'sine', 0, 0.35);
+        playTone(240, 540, 0.25, 'sine', 0.22, 0.32);
+      } else if (mood === 'matrix') {
+        [880, 1174, 784, 1318, 1046].forEach((f, i) => playTone(f, f, 0.05, 'square', i * 0.06, 0.22));
+      } else if (mood === 'loading') {
+        playTone(660, 660, 0.08, 'sine', 0, 0.25);
+        playTone(880, 880, 0.08, 'sine', 0.14, 0.25);
+      } else if (mood === 'glitch') {
+        playNoise(0.14, 0, 0.45, 2400);
+        playTone(180, 65, 0.18, 'sawtooth', 0.08, 0.42);
+      } else if (mood === 'eureka') {
+        playTone(523.25, 523.25, 0.10, 'triangle', 0, 0.40);
+        playTone(659.25, 659.25, 0.10, 'triangle', 0.10, 0.42);
+        playTone(783.99, 1046.5, 0.32, 'triangle', 0.20, 0.48);
+      } else if (mood === 'sleep') {
+        playTone(260, 165, 0.32, 'sine', 0, 0.26);
+      } else {
+        playTone(580, 820, 0.09, 'sine', 0, 0.28);
+      }
+    }
+
+    function stopLocalAudio() {
+      if (localAudioEl) {
+        localAudioEl.pause();
+        localAudioEl.currentTime = 0;
+      }
+      audioBadge.textContent = 'Web Audio Pronto';
+    }
+
+    document.getElementById('localAudioFile').addEventListener('change', (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      ensureAudio();
+      if (localObjUrl) URL.revokeObjectURL(localObjUrl);
+      localObjUrl = URL.createObjectURL(f);
+      if (!localAudioEl) {
+        localAudioEl = new Audio();
+        localAudioEl.crossOrigin = 'anonymous';
+        localMediaSrc = audioCtx.createMediaElementSource(localAudioEl);
+        localMediaSrc.connect(masterGain);
+        localAudioEl.addEventListener('ended', () => { audioBadge.textContent = 'Concluído'; });
+      }
+      localAudioEl.src = localObjUrl;
+      localAudioEl.play().then(() => {
+        audioBadge.textContent = `▶ ${f.name.slice(0, 24)}`;
+        audioHint.innerHTML = `Tocando <b>${f.name}</b> localmente no navegador — mude para <b>🎵 Equalizador</b> ou <b>😒 Entediado</b> para ver o Bender reagir ao áudio!`;
+      }).catch(() => {});
+    });
+
+    document.getElementById('btnTestSfx').addEventListener('click', () => playModeSfx('test'));
+    document.getElementById('btnStopAudio').addEventListener('click', stopLocalAudio);
+    volSlider.addEventListener('input', () => {
+      volVal.textContent = `${volSlider.value}%`;
+      if (masterGain) masterGain.gain.value = (+volSlider.value / 100) * 0.45;
+    });
+
+    function sampleAudioLevel(dt) {
+      synthLevelBoost = Math.max(0, synthLevelBoost - dt * 2.2);
+      let rms = 0;
+      if (analyser && timeData) {
+        analyser.getByteTimeDomainData(timeData);
+        let sum = 0;
+        for (let i = 0; i < timeData.length; i++) {
+          const v = (timeData[i] - 128) / 128;
+          sum += v * v;
+        }
+        rms = Math.min(1, Math.sqrt(sum / timeData.length) * 3.4);
+      }
+      const raw = Math.max(rms, synthLevelBoost * 0.55);
+      const rate = raw > liveAudioLevel ? 22 : 8.5;
+      liveAudioLevel = lerp(liveAudioLevel, raw, Math.min(1, dt * rate));
+      vuFill.style.width = Math.round(liveAudioLevel * 100) + '%';
+    }
+
+    // =========================================================================
+    // PROCEDURAL VISUAL ENGINES (Fire, Equalizer, Matrix, Veins)
+    // =========================================================================
     const VEINS = [
       [[16, 86], [45, 97], [64, 108]],
       [[26, 166], [54, 154], [74, 146]],
@@ -376,7 +671,7 @@
       [[116, 222], [120, 196], [128, 182]],
     ];
 
-    // ---- Cellular Doom Fire Simulation (matches ESP32 eye_renderer.h!) ----
+    // Cellular Doom Fire
     const FIRE_W = 60, FIRE_H = 64;
     const fireGrid = new Uint8Array(FIRE_W * FIRE_H);
     const firePal = [];
@@ -389,8 +684,7 @@
       firePal.push([r, g, b]);
     }
     const fireCanvas = document.createElement('canvas');
-    fireCanvas.width = FIRE_W;
-    fireCanvas.height = FIRE_H;
+    fireCanvas.width = FIRE_W; fireCanvas.height = FIRE_H;
     const fireCtx = fireCanvas.getContext('2d');
     const fireImg = fireCtx.createImageData(FIRE_W, FIRE_H);
     let lastFireStep = 0;
@@ -409,8 +703,7 @@
       for (let y = 0; y < FIRE_H - 2; y++) {
         const row = y * FIRE_W, nr = (y + 1) * FIRE_W, n2r = (y + 2) * FIRE_W;
         for (let x = 0; x < FIRE_W; x++) {
-          const xl = x > 0 ? x - 1 : 0;
-          const xr = x < FIRE_W - 1 ? x + 1 : FIRE_W - 1;
+          const xl = x > 0 ? x - 1 : 0, xr = x < FIRE_W - 1 ? x + 1 : FIRE_W - 1;
           const sum = fireGrid[nr + xl] + fireGrid[nr + x] + fireGrid[nr + xr] + fireGrid[n2r + x];
           const val = (sum >> 2) - (((Math.random() * 11) | 0) + 2);
           fireGrid[row + x] = val > 0 ? val : 0;
@@ -418,7 +711,24 @@
       }
     }
 
-    // ---- Stereo Music Equalizer Simulation (matches ESP32 eye_renderer.h!) ----
+    // Matrix Code Rain
+    const MAT_COLS = 16;
+    const matHead = Array.from({ length: MAT_COLS }, () => Math.random() * 280 - 40);
+    const matSpeed = Array.from({ length: MAT_COLS }, () => 6 + Math.random() * 8);
+    let lastMatStep = 0;
+    function stepMatrix(now) {
+      if (now - lastMatStep < 35) return;
+      lastMatStep = now;
+      for (let c = 0; c < MAT_COLS; c++) {
+        matHead[c] += matSpeed[c];
+        if (matHead[c] > 320) {
+          matHead[c] = -Math.random() * 60;
+          matSpeed[c] = 6 + Math.random() * 8;
+        }
+      }
+    }
+
+    // Audio-Reactive Stereo Equalizer
     const EQ_BANDS = 10;
     const eqLevel = [new Float32Array(EQ_BANDS), new Float32Array(EQ_BANDS)];
     const eqPeak  = [new Float32Array(EQ_BANDS), new Float32Array(EQ_BANDS)];
@@ -430,32 +740,33 @@
       const beatPos = (tSec * bps) % 4;
       const subBeat = (tSec * bps) % 1;
       const sixteenth = (tSec * bps * 4) % 1;
-
-      const kickEnv  = (beatPos < 1 || (beatPos >= 2 && beatPos < 3))
-                       ? Math.exp(-subBeat * 6.5) : Math.exp(-subBeat * 9.0) * 0.35;
-      const snareEnv = ((beatPos >= 1 && beatPos < 2) || beatPos >= 3)
-                       ? Math.exp(-subBeat * 7.5) : 0.12;
+      const kickEnv  = (beatPos < 1 || (beatPos >= 2 && beatPos < 3)) ? Math.exp(-subBeat * 6.5) : Math.exp(-subBeat * 9.0) * 0.35;
+      const snareEnv = ((beatPos >= 1 && beatPos < 2) || beatPos >= 3) ? Math.exp(-subBeat * 7.5) : 0.12;
       const hatEnv   = Math.exp(-sixteenth * 5.0) * 0.55;
 
-      eqBeatPulse = lerp(eqBeatPulse, kickEnv, Math.min(1, dt * 18));
+      const useRealAudio = localAudioEl && !localAudioEl.paused && analyser && freqData;
+      if (useRealAudio) analyser.getByteFrequencyData(freqData);
+      const pulseTarget = useRealAudio ? Math.min(1, liveAudioLevel * 1.25) : kickEnv;
+      eqBeatPulse = lerp(eqBeatPulse, pulseTarget, Math.min(1, dt * 18));
 
       for (let eye = 0; eye < 2; eye++) {
         const stereo = eye ? 0.85 : 0;
         for (let b = 0; b < EQ_BANDS; b++) {
-          const wave = 0.5 + 0.5 * Math.sin(tSec * (2.6 + b * 0.75) + b * 1.1 + stereo);
           let target = 0.08;
-          if (b <= 2) {
-            target = 0.15 + kickEnv * (0.82 - b * 0.07) + wave * 0.15;
-          } else if (b <= 6) {
-            const synth = 0.5 + 0.5 * Math.sin(tSec * bps * 1.5 + b * 0.9 + stereo);
-            target = 0.12 + snareEnv * 0.52 + synth * 0.36 + wave * 0.14;
+          if (useRealAudio) {
+            const binStart = Math.floor(b * 4 + 1);
+            let sum = 0;
+            for (let k = 0; k < 4; k++) sum += freqData[Math.min(freqData.length - 1, binStart + k)];
+            target = 0.07 + (sum / (4 * 255)) * 1.05;
           } else {
-            target = 0.08 + hatEnv * 0.62 + wave * 0.28;
+            const wave = 0.5 + 0.5 * Math.sin(tSec * (2.6 + b * 0.75) + b * 1.1 + stereo);
+            if (b <= 2)      target = 0.15 + kickEnv * (0.82 - b * 0.07) + wave * 0.15;
+            else if (b <= 6) target = 0.12 + snareEnv * 0.52 + (0.5 + 0.5 * Math.sin(tSec * bps * 1.5 + b * 0.9 + stereo)) * 0.36 + wave * 0.14;
+            else             target = 0.08 + hatEnv * 0.62 + wave * 0.28;
           }
           target = Math.max(0.06, Math.min(0.98, target));
           const rate = target > eqLevel[eye][b] ? 24 : 7.5;
           eqLevel[eye][b] = lerp(eqLevel[eye][b], target, Math.min(1, dt * rate));
-
           if (eqLevel[eye][b] >= eqPeak[eye][b]) {
             eqPeak[eye][b] = eqLevel[eye][b];
             eqVel[eye][b] = -0.10;
@@ -469,19 +780,29 @@
     }
 
     function lerp(a, b, t) { return a + (b - a) * t; }
+    function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+    function canBlinkIn(m) {
+      return !['sleep', 'hypno', 'equalizer', 'matrix', 'loading', 'glitch', 'happy', 'wink'].includes(m);
+    }
 
     function triggerBlink(allowDouble = false) {
-      if (currentMood === 'sleep' || currentMood === 'hypno' || currentMood === 'equalizer') return;
+      if (!canBlinkIn(renderMood)) return;
       state.blinkPhase = 1;
       state.doubleBlinkPending = allowDouble && Math.random() < 0.22;
     }
 
-    function setMood(mood) {
+    function setMood(mood, playSound = true) {
       currentMood = mood;
+      if (mood === 'eureka') eurekaTime = 0;
+      moodElapsed = 0;
+      state.microExpr = 0;
       document.querySelectorAll('#moodBar button').forEach(b => {
         b.classList.toggle('active', b.dataset.mood === mood);
       });
       moodHint.textContent = MOOD_PRESETS[mood].hint;
+      if (mood !== 'eureka') subtitleBar.textContent = '';
+      if (playSound) playModeSfx(mood);
     }
 
     document.getElementById('moodBar').addEventListener('click', (e) => {
@@ -490,7 +811,7 @@
       shockTimer = 0;
       autoMood = false;
       btnAutoMood.classList.remove('active');
-      setMood(btn.dataset.mood);
+      setMood(btn.dataset.mood, true);
     });
 
     document.getElementById('btnBlink').addEventListener('click', () => triggerBlink(false));
@@ -498,6 +819,7 @@
     document.getElementById('btnAntenna').addEventListener('click', () => {
       if (shockTimer <= 0) prevMoodBeforeShock = currentMood;
       shockTimer = 1.80;
+      playModeSfx('antenna_shock');
     });
 
     btnAutoMood.addEventListener('click', () => {
@@ -516,24 +838,23 @@
       const rect = stage.getBoundingClientRect();
       const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
       const ny = ((clientY - rect.top) / rect.height) * 2 - 1;
-      state.pointerX = Math.max(-1, Math.min(1, nx * 1.15));
-      state.pointerY = Math.max(-1, Math.min(1, ny * 1.35));
+      state.pointerX = clamp(nx * 1.15, -1, 1);
+      state.pointerY = clamp(ny * 1.35, -1, 1);
       state.pointerActive = true;
     }
     window.addEventListener('mousemove', (e) => updatePointer(e.clientX, e.clientY));
     stage.addEventListener('pointermove', (e) => updatePointer(e.clientX, e.clientY));
     stage.addEventListener('mouseleave', () => { state.pointerActive = false; });
 
-    function drawEyelids(ctx, isRight, tSec) {
+    function drawEyelids(ctx, isRight, tSec, effMood) {
       const W = 240, H = 240, CX = 120;
       let topFrac = isRight ? state.topR : state.topL;
       let botFrac = isRight ? state.botR : state.botL;
       const tilt  = isRight ? state.tiltR : state.tiltL;
-
-      if (currentMood === 'sleep') topFrac += Math.sin(tSec * 1.8) * 0.018;
-
-      const effTop = Math.min(0.60, topFrac + state.blink * (0.58 - topFrac));
-      const effBot = Math.min(0.52, botFrac + state.blink * (0.48 - botFrac));
+      if (effMood === 'sleep') topFrac += Math.sin(tSec * 1.8) * 0.018;
+      const eyeBlink = isRight ? clamp(state.blink * 1.05 - 0.04, 0, 1) : state.blink;
+      const effTop = Math.min(0.60, topFrac + eyeBlink * (0.58 - topFrac));
+      const effBot = Math.min(0.52, botFrac + eyeBlink * (0.48 - botFrac));
 
       if (effTop > 0.01) {
         ctx.save();
@@ -550,7 +871,6 @@
         ctx.fillRect(-W, -6, W * 2, 6);
         ctx.restore();
       }
-
       if (effBot > 0.01) {
         ctx.save();
         ctx.translate(CX, H - effBot * H);
@@ -563,7 +883,7 @@
       }
     }
 
-    function drawSingleEye(ctx, isRight, tSec) {
+    function drawSingleEye(ctx, isRight, tSec, effMood) {
       const W = 240, H = 240, CX = 120, CY = 120, R = 118;
       ctx.save();
       ctx.clearRect(0, 0, W, H);
@@ -571,7 +891,7 @@
       ctx.arc(CX, CY, R, 0, Math.PI * 2);
       ctx.clip();
 
-      // 1. Antenna Electric Shock Glitch
+      // 1. Antenna Electric Shock
       if (shockTimer > 1.45) {
         ctx.fillStyle = '#0c1622';
         ctx.fillRect(0, 0, W, H);
@@ -580,205 +900,195 @@
           ctx.fillStyle = v > 0.74 ? '#5af8ff' : (v > 0.48 ? '#faee78' : '#122230');
           ctx.fillRect(0, y, W, 4);
         }
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(16, 120);
-        for (let x = 40; x <= 224; x += 26) {
-          ctx.lineTo(x, 120 + (Math.random() - 0.5) * 86);
-        }
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(16, 120);
+        for (let x = 40; x <= 224; x += 26) ctx.lineTo(x, 120 + (Math.random() - 0.5) * 86);
         ctx.stroke();
-        ctx.restore();
-        return;
+        ctx.restore(); return;
       }
 
-      // 2. Music / Equalizer Mode
-      if (currentMood === 'equalizer') {
+      // 2. Equalizer
+      if (effMood === 'equalizer') {
         const eyeIdx = isRight ? 1 : 0;
         const glow = Math.round(65 + eqBeatPulse * 190);
         const bgGrad = ctx.createRadialGradient(CX, CY, 10, CX, CY, R);
         bgGrad.addColorStop(0, '#0c101c');
         bgGrad.addColorStop(0.82, '#06080f');
         bgGrad.addColorStop(1, `rgb(${glow}, ${Math.round(glow * 0.28)}, ${Math.min(255, glow + 40)})`);
-        ctx.fillStyle = bgGrad;
-        ctx.fillRect(0, 0, W, H);
-
+        ctx.fillStyle = bgGrad; ctx.fillRect(0, 0, W, H);
         const baseLineY = 192, maxBarH = 144, startX = 32, pitchX = 18, barW = 13;
         for (let b = 0; b < EQ_BANDS; b++) {
           const bx = startX + b * pitchX;
           const bh = Math.round(eqLevel[eyeIdx][b] * maxBarH);
           const barTopY = baseLineY - bh;
-
           for (let segY = baseLineY - 6; segY >= barTopY; segY -= 7) {
             const norm = (baseLineY - segY) / maxBarH;
             let rr, gg, bb;
-            if (norm < 0.35) {
-              const t = norm / 0.35;
-              rr = 0; gg = Math.round(210 + t * 45); bb = Math.round(240 * (1 - t * 0.7));
-            } else if (norm < 0.70) {
-              const t = (norm - 0.35) / 0.35;
-              rr = Math.round(t * 255); gg = 255; bb = Math.round(60 * (1 - t));
-            } else {
-              const t = (norm - 0.70) / 0.30;
-              rr = 255; gg = Math.round(215 * (1 - t * 0.85)); bb = Math.round(t * 145);
-            }
-            ctx.fillStyle = `rgb(${rr},${gg},${bb})`;
-            ctx.fillRect(bx, segY, barW, 5);
+            if (norm < 0.35) { const t = norm / 0.35; rr = 0; gg = Math.round(210 + t * 45); bb = Math.round(240 * (1 - t * 0.7)); }
+            else if (norm < 0.70) { const t = (norm - 0.35) / 0.35; rr = Math.round(t * 255); gg = 255; bb = Math.round(60 * (1 - t)); }
+            else { const t = (norm - 0.70) / 0.30; rr = 255; gg = Math.round(215 * (1 - t * 0.85)); bb = Math.round(t * 145); }
+            ctx.fillStyle = `rgb(${rr},${gg},${bb})`; ctx.fillRect(bx, segY, barW, 5);
           }
-
-          const peakY = baseLineY - Math.round(eqPeak[eyeIdx][b] * maxBarH) - 4;
           ctx.fillStyle = '#ffffff';
-          ctx.fillRect(bx, peakY, barW, 3);
+          ctx.fillRect(bx, baseLineY - Math.round(eqPeak[eyeIdx][b] * maxBarH) - 4, barW, 3);
         }
-
-        ctx.fillStyle = 'rgb(70,90,120)';
-        ctx.fillRect(30, baseLineY + 2, 180, 2);
-
-        ctx.beginPath();
-        ctx.arc(CX, CY, R - 2, 0, Math.PI * 2);
-        ctx.lineWidth = 8;
-        ctx.strokeStyle = `rgb(${glow}, ${Math.round(glow * 0.28)}, ${Math.min(255, glow + 40)})`;
-        ctx.stroke();
-        ctx.restore();
-        return;
+        ctx.fillStyle = 'rgb(70,90,120)'; ctx.fillRect(30, baseLineY + 2, 180, 2);
+        ctx.beginPath(); ctx.arc(CX, CY, R - 2, 0, Math.PI * 2);
+        ctx.lineWidth = 8; ctx.strokeStyle = `rgb(${glow}, ${Math.round(glow * 0.28)}, ${Math.min(255, glow + 40)})`; ctx.stroke();
+        ctx.restore(); return;
       }
 
-      // 3. Fire / Cigar Mode (Real-Time Doom Cellular Flames!)
-      if (currentMood === 'fire') {
+      // 3. Fire / Cigar
+      if (effMood === 'fire') {
         const xShift = isRight ? 7 : 0;
         const data = fireImg.data;
         for (let y = 0; y < FIRE_H; y++) {
           for (let x = 0; x < FIRE_W; x++) {
             const heat = fireGrid[y * FIRE_W + ((x + xShift) % FIRE_W)];
             const p = (y * FIRE_W + x) * 4;
-            if (heat > 38) {
-              const c = firePal[heat];
-              data[p] = c[0]; data[p + 1] = c[1]; data[p + 2] = c[2]; data[p + 3] = 255;
-            } else {
-              data[p] = 158; data[p + 1] = 118; data[p + 2] = 62; data[p + 3] = 255;
-            }
+            if (heat > 38) { const c = firePal[heat]; data[p]=c[0]; data[p+1]=c[1]; data[p+2]=c[2]; data[p+3]=255; }
+            else { data[p]=158; data[p+1]=118; data[p+2]=62; data[p+3]=255; }
           }
         }
         fireCtx.putImageData(fireImg, 0, 0);
-        ctx.imageSmoothingEnabled = true;
-        ctx.drawImage(fireCanvas, 0, 0, W, H);
-
-        // Relaxed Bender square pupil admiring the flame with flickering orange glint
-        const px = Math.sin(tSec * 0.9) * 16 + (isRight ? -5 : 5);
-        const py = 14 + Math.sin(tSec * 2.2) * 5;
+        ctx.imageSmoothingEnabled = true; ctx.drawImage(fireCanvas, 0, 0, W, H);
+        const px = Math.sin(tSec * 0.9) * 16 + (isRight ? -5 : 5), py = 14 + Math.sin(tSec * 2.2) * 5;
         const pSize = state.pupil, half = pSize / 2;
-        ctx.fillStyle = '#08090c';
-        ctx.beginPath();
-        ctx.roundRect(CX + px - half, CY + py - half, pSize, pSize, 3);
-        ctx.fill();
-        ctx.fillStyle = 'rgb(255, 198, 60)';
-        ctx.beginPath();
-        ctx.arc(CX + px - half / 3, CY + py + half / 4, 5 + Math.random() * 2.5, 0, Math.PI * 2);
-        ctx.fill();
-
-        drawEyelids(ctx, isRight, tSec);
-        ctx.beginPath();
-        ctx.arc(CX, CY, R, 0, Math.PI * 2);
-        ctx.lineWidth = 10;
-        ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-        ctx.stroke();
-        ctx.restore();
-        return;
+        ctx.fillStyle = '#08090c'; ctx.beginPath(); ctx.roundRect(CX + px - half, CY + py - half, pSize, pSize, 3); ctx.fill();
+        ctx.fillStyle = 'rgb(255, 198, 60)'; ctx.beginPath(); ctx.arc(CX + px - half / 3, CY + py + half / 4, 5 + Math.random() * 2.5, 0, Math.PI * 2); ctx.fill();
+        drawEyelids(ctx, isRight, tSec, effMood);
+        ctx.beginPath(); ctx.arc(CX, CY, R, 0, Math.PI * 2); ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.stroke();
+        ctx.restore(); return;
       }
 
       // 4. Hypnotoad Spiral
-      if (currentMood === 'hypno') {
+      if (effMood === 'hypno') {
         const bgGrad = ctx.createRadialGradient(CX, CY, 5, CX, CY, R);
-        bgGrad.addColorStop(0, '#fffa9e');
-        bgGrad.addColorStop(0.5, '#f29f38');
-        bgGrad.addColorStop(1, '#4c1d95');
-        ctx.fillStyle = bgGrad;
-        ctx.fillRect(0, 0, W, H);
-
+        bgGrad.addColorStop(0, '#fffa9e'); bgGrad.addColorStop(0.5, '#f29f38'); bgGrad.addColorStop(1, '#4c1d95');
+        ctx.fillStyle = bgGrad; ctx.fillRect(0, 0, W, H);
         const dir = isRight ? -1 : 1;
         for (let i = 0; i < 10; i++) {
           const rad = (i * 18 + tSec * 90) % 180;
-          ctx.beginPath();
-          ctx.arc(CX, CY, rad, 0, Math.PI * 2);
-          ctx.strokeStyle = i % 2 === 0 ? 'rgba(20,10,40,0.78)' : 'rgba(255,244,120,0.85)';
-          ctx.lineWidth = 7;
-          ctx.stroke();
+          ctx.beginPath(); ctx.arc(CX, CY, rad, 0, Math.PI * 2);
+          ctx.strokeStyle = i % 2 === 0 ? 'rgba(20,10,40,0.78)' : 'rgba(255,244,120,0.85)'; ctx.lineWidth = 7; ctx.stroke();
         }
-        ctx.save();
-        ctx.translate(CX, CY);
-        ctx.rotate(tSec * 5.2 * dir);
+        ctx.save(); ctx.translate(CX, CY); ctx.rotate(tSec * 5.2 * dir);
         for (let k = 0; k < 6; k++) {
-          ctx.rotate(Math.PI / 3);
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.quadraticCurveTo(50, 35, 115, 10);
-          ctx.strokeStyle = 'rgba(15,15,20,0.65)';
-          ctx.lineWidth = 5;
-          ctx.stroke();
+          ctx.rotate(Math.PI / 3); ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(50, 35, 115, 10);
+          ctx.strokeStyle = 'rgba(15,15,20,0.65)'; ctx.lineWidth = 5; ctx.stroke();
         }
         ctx.restore();
-
         const hs = 22 + Math.sin(tSec * 12) * 8;
-        ctx.fillStyle = '#0b0d10';
-        ctx.fillRect(CX - hs / 2, CY - hs / 2, hs, hs);
-
-        drawEyelids(ctx, isRight, tSec);
-        ctx.beginPath();
-        ctx.arc(CX, CY, R, 0, Math.PI * 2);
-        ctx.lineWidth = 10;
-        ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-        ctx.stroke();
-        ctx.restore();
-        return;
+        ctx.fillStyle = '#0b0d10'; ctx.fillRect(CX - hs / 2, CY - hs / 2, hs, hs);
+        drawEyelids(ctx, isRight, tSec, effMood);
+        ctx.beginPath(); ctx.arc(CX, CY, R, 0, Math.PI * 2); ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.stroke();
+        ctx.restore(); return;
       }
 
-      // 5. Standard Futurama Bender Modes
-      const rr = Math.round(state.r), gg = Math.round(state.g), bb = Math.round(state.b);
+      // 5. Matrix Rain
+      if (effMood === 'matrix') {
+        ctx.fillStyle = '#020a04'; ctx.fillRect(0, 0, W, H);
+        ctx.font = 'bold 13px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        for (let c = 0; c < MAT_COLS; c++) {
+          const x = c * 15 + 7;
+          const headY = matHead[c];
+          for (let row = 0; row < 20; row++) {
+            const y = row * 12 + 10;
+            const dist = headY - y;
+            if (dist >= 0 && dist < 126) {
+              const bit = (((c * 73 + row * 131 + ((tSec * 6) | 0) * 17) >> 2) & 1) ? '1' : '0';
+              if (dist < 14) ctx.fillStyle = '#d7ffe1';
+              else if (dist < 44) ctx.fillStyle = '#28f54b';
+              else if (dist < 86) ctx.fillStyle = '#0c9126';
+              else ctx.fillStyle = '#053e12';
+              ctx.fillText(bit, x, y);
+            }
+          }
+        }
+        ctx.beginPath(); ctx.arc(CX, CY, R - 1, 0, Math.PI * 2); ctx.lineWidth = 6; ctx.strokeStyle = '#127828'; ctx.stroke();
+        ctx.restore(); return;
+      }
+
+      // 6. Loading Spinner
+      if (effMood === 'loading') {
+        ctx.fillStyle = '#0a101a'; ctx.fillRect(0, 0, W, H);
+        ctx.beginPath(); ctx.arc(CX, CY, 68, 0, Math.PI * 2);
+        ctx.lineWidth = 18; ctx.strokeStyle = '#1a2a3e'; ctx.stroke();
+        const ang = tSec * 7.6;
+        for (let s = 0; s < 16; s++) {
+          const a0 = ang - s * 0.16, a1 = a0 + 0.18;
+          const br = Math.round(255 - s * 14);
+          ctx.beginPath(); ctx.arc(CX, CY, 68, a0, a1);
+          ctx.lineWidth = 18; ctx.strokeStyle = `rgb(${br >> 2},${br},255)`; ctx.stroke();
+        }
+        const dotPhase = ((tSec * 4.5) | 0) % 3;
+        for (let d = 0; d < 3; d++) {
+          ctx.fillStyle = d === dotPhase ? '#78f8ff' : '#28526c';
+          ctx.beginPath(); ctx.arc(96 + d * 24, 120, d === dotPhase ? 7 : 5, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore(); return;
+      }
+
+      // 7. Glitch / Error
+      if (effMood === 'glitch') {
+        ctx.fillStyle = '#100812'; ctx.fillRect(0, 0, W, H);
+        for (let y = 0; y < H; y += 4) {
+          const r = Math.random();
+          if (r > 0.94) { ctx.fillStyle = '#1ef5ff'; ctx.fillRect(0, y, W, 3); }
+          else if (r > 0.89) { ctx.fillStyle = '#ff23dc'; ctx.fillRect(0, y, W, 3); }
+          else if (r > 0.84) { ctx.fillStyle = '#ff2430'; ctx.fillRect(0, y, W, 2); }
+        }
+        const jx = (Math.random() - 0.5) * 10, jy = (Math.random() - 0.5) * 8;
+        if ((((tSec * 8) | 0) % 5) !== 0) {
+          ctx.font = '900 54px ui-monospace, monospace';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#1ef5ff'; ctx.fillText('ERR', CX + jx - 4, CY + jy);
+          ctx.fillStyle = '#ff2430'; ctx.fillText('ERR', CX + jx + 4, CY + jy);
+          ctx.fillStyle = '#ffffff'; ctx.fillText('ERR', CX + jx, CY + jy);
+        }
+        ctx.beginPath(); ctx.arc(CX, CY, R - 2, 0, Math.PI * 2);
+        ctx.lineWidth = 10; ctx.strokeStyle = (((tSec * 7) | 0) & 1) ? '#ff2430' : '#5a0c12'; ctx.stroke();
+        ctx.restore(); return;
+      }
+
+      // 8. Standard + Organic Futurama Bender Eyes
+      const fl = eurekaFlash;
+      const rr = Math.round(lerp(state.r, 255, fl));
+      const gg = Math.round(lerp(state.g, 255, fl));
+      const bb = Math.round(lerp(state.b, 235, fl));
       const grad = ctx.createRadialGradient(CX - 14, CY - 16, 12, CX, CY, R);
       grad.addColorStop(0.0, `rgb(${Math.min(255, rr+12)}, ${Math.min(255, gg+10)}, ${Math.min(255, bb+20)})`);
       grad.addColorStop(0.70, `rgb(${rr}, ${gg}, ${bb})`);
       grad.addColorStop(0.92, `rgb(${Math.round(rr*0.70)}, ${Math.round(gg*0.68)}, ${Math.round(bb*0.56)})`);
       grad.addColorStop(1.0, `rgb(${Math.round(rr*0.32)}, ${Math.round(gg*0.30)}, ${Math.round(bb*0.24)})`);
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
 
-      if (currentMood === 'drunk') {
-        ctx.strokeStyle = 'rgba(205, 36, 36, 0.74)';
-        ctx.lineWidth = 2.5;
-        ctx.lineCap = 'round';
+      if (effMood === 'drunk') {
+        ctx.strokeStyle = 'rgba(205, 36, 36, 0.74)'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
         for (const vein of VEINS) {
-          ctx.beginPath();
-          ctx.moveTo(vein[0][0], vein[0][1]);
-          ctx.quadraticCurveTo(vein[1][0], vein[1][1], vein[2][0], vein[2][1]);
-          ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(vein[0][0], vein[0][1]); ctx.quadraticCurveTo(vein[1][0], vein[1][1], vein[2][0], vein[2][1]); ctx.stroke();
         }
       }
-
-      if (currentMood === 'terminator') {
-        ctx.strokeStyle = 'rgba(255, 210, 200, 0.30)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(CX, CY, 66, 0, Math.PI * 2);
-        ctx.moveTo(28, CY); ctx.lineTo(212, CY);
-        ctx.moveTo(CX, 28); ctx.lineTo(CX, 212);
-        ctx.stroke();
+      if (effMood === 'terminator') {
+        ctx.strokeStyle = 'rgba(255, 210, 200, 0.32)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(CX, CY, 66, 0, Math.PI * 2); ctx.moveTo(28, CY); ctx.lineTo(212, CY); ctx.moveTo(CX, 28); ctx.lineTo(CX, 212); ctx.stroke();
       }
 
-      const preset = MOOD_PRESETS[currentMood];
-      let px = state.gazeX * 42;
-      let py = state.gazeY * 34;
-
-      if (currentMood === 'drunk') {
+      const preset = MOOD_PRESETS[effMood];
+      let px = state.gazeX * 42, py = state.gazeY * 34;
+      if (effMood === 'drunk') {
         const ph = isRight ? 1.9 : 0;
         px += Math.sin(tSec * 1.8 + ph) * 26 + (isRight ? -10 : 10);
         py += Math.cos(tSec * 1.4 + ph) * 18;
-      } else if (currentMood === 'terminator') {
-        px = Math.sin(tSec * 2.4) * 52;
-        py = Math.sin(tSec * 1.1) * 8;
+      } else if (effMood === 'terminator') {
+        px = Math.sin(tSec * 2.4) * 52; py = Math.sin(tSec * 1.1) * 8;
+      } else if (effMood === 'wink') {
+        px = 18; py = -6;
       } else {
-        px += isRight ? -4 : 4;
+        const conv = 4 + state.focusConv;
+        px += isRight ? -conv : conv;
       }
-
       if (preset.jitter > 0) {
         px += (Math.random() - 0.5) * preset.jitter * 2.2;
         py += (Math.random() - 0.5) * preset.jitter * 2.2;
@@ -786,121 +1096,249 @@
 
       const pSize = state.pupil, half = pSize / 2;
 
-      if (currentMood === 'money') {
+      if (effMood === 'money') {
         const pulse = 1 + Math.sin(tSec * 8) * 0.10;
-        ctx.save();
-        ctx.translate(CX + px, CY + py);
-        ctx.scale(pulse, pulse);
-        ctx.fillStyle = '#129b34';
-        ctx.strokeStyle = '#082a12';
-        ctx.lineWidth = 5;
-        ctx.font = '900 76px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.strokeText('$', 0, 4);
-        ctx.fillText('$', 0, 4);
+        ctx.save(); ctx.translate(CX + px, CY + py); ctx.scale(pulse, pulse);
+        ctx.fillStyle = '#129b34'; ctx.strokeStyle = '#082a12'; ctx.lineWidth = 5;
+        ctx.font = '900 76px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.strokeText('$', 0, 4); ctx.fillText('$', 0, 4); ctx.restore();
+      } else if (effMood === 'terminator') {
+        ctx.save(); ctx.translate(CX + px, CY + py);
+        ctx.fillStyle = '#1a0404'; ctx.fillRect(-half, -half, pSize, pSize);
+        ctx.strokeStyle = '#fff08c'; ctx.lineWidth = 3; ctx.strokeRect(-half - 6, -half - 6, pSize + 12, pSize + 12);
+        ctx.fillStyle = '#ff2323'; ctx.fillRect(-6, -6, 12, 12); ctx.restore();
+      } else if (effMood === 'happy') {
+        const bounce = Math.abs(Math.sin(tSec * 7.5)) * 10;
+        ctx.strokeStyle = '#0b0d10'; ctx.lineWidth = 14; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(58, 150 - bounce); ctx.quadraticCurveTo(120, 62 - bounce, 182, 150 - bounce); ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 130, 120, 0.55)';
+        ctx.beginPath(); ctx.arc(74, 174 - bounce * 0.5, 13, 0, Math.PI * 2); ctx.arc(166, 174 - bounce * 0.5, 13, 0, Math.PI * 2); ctx.fill();
+      } else if (effMood === 'love') {
+        const cyc = (tSec * 1.45) % 1;
+        const beat = cyc < 0.14 ? Math.sin(cyc / 0.14 * Math.PI) : ((cyc >= 0.22 && cyc < 0.36) ? 0.72 * Math.sin((cyc - 0.22) / 0.14 * Math.PI) : 0);
+        const sc = 1 + beat * 0.18;
+        ctx.save(); ctx.translate(CX + px, CY + py + 6); ctx.scale(sc, sc);
+        ctx.beginPath();
+        ctx.moveTo(0, 38);
+        ctx.bezierCurveTo(-55, 6, -60, -44, -24, -44);
+        ctx.bezierCurveTo(-8, -44, 0, -28, 0, -20);
+        ctx.bezierCurveTo(0, -28, 8, -44, 24, -44);
+        ctx.bezierCurveTo(60, -44, 55, 6, 0, 38);
+        ctx.fillStyle = '#f2183a'; ctx.fill();
+        ctx.lineWidth = 5; ctx.strokeStyle = '#780816'; ctx.stroke();
+        ctx.fillStyle = '#ffb9c8'; ctx.beginPath(); ctx.arc(-22, -22, 8, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
-      } else if (currentMood === 'terminator') {
-        ctx.save();
-        ctx.translate(CX + px, CY + py);
-        ctx.fillStyle = '#1a0404';
-        ctx.fillRect(-half, -half, pSize, pSize);
-        ctx.strokeStyle = '#fff08c';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(-half - 6, -half - 6, pSize + 12, pSize + 12);
-        ctx.fillStyle = '#ff2323';
-        ctx.fillRect(-6, -6, 12, 12);
+      } else if (effMood === 'dizzy') {
+        const ang = tSec * (isRight ? -4.2 : 4.2);
+        ctx.save(); ctx.translate(CX + px, CY + py); ctx.rotate(ang);
+        ctx.strokeStyle = '#0b0d10'; ctx.lineWidth = 15; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(-42, -42); ctx.lineTo(42, 42); ctx.moveTo(42, -42); ctx.lineTo(-42, 42); ctx.stroke();
         ctx.restore();
+        for (let k = 0; k < 2; k++) {
+          const sa = tSec * 3.1 + k * Math.PI + (isRight ? 1.2 : 0);
+          const sx = 120 + Math.cos(sa) * 78, sy = 120 + Math.sin(sa) * 66;
+          ctx.fillStyle = '#ffd214'; ctx.fillRect(sx - 9, sy - 2, 18, 5); ctx.fillRect(sx - 2, sy - 9, 5, 18);
+          ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(sx, sy, 3.5, 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (effMood === 'wink' && !isRight) {
+        ctx.strokeStyle = '#0b0d10'; ctx.lineWidth = 14; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath(); ctx.moveTo(62, 92); ctx.lineTo(168, 122); ctx.lineTo(66, 154); ctx.stroke();
       } else {
         ctx.fillStyle = '#0b0d10';
-        ctx.beginPath();
-        ctx.roundRect(CX + px - half, CY + py - half, pSize, pSize, 3);
-        ctx.fill();
+        ctx.beginPath(); ctx.roundRect(CX + px - half, CY + py - half, pSize, pSize, 3); ctx.fill();
+        if (pSize >= 18) {
+          const g = pSize >= 36 ? 6 : 4;
+          ctx.fillStyle = '#fffce8'; ctx.fillRect(CX + px - half + 4, CY + py - half + 4, g, g);
+        }
       }
 
-      drawEyelids(ctx, isRight, tSec);
+      if (!(effMood === 'wink' && !isRight)) drawEyelids(ctx, isRight, tSec, effMood);
 
-      if (currentMood === 'sleep') {
-        const zY = 126 - ((tSec * 22) % 52);
-        const zX = 114 + Math.sin(tSec * 2.5) * 14;
-        ctx.fillStyle = 'rgb(150, 175, 210)';
-        ctx.font = '700 24px system-ui, sans-serif';
-        ctx.textAlign = 'center';
+      // Deal With It Sunglasses Overlay
+      if (effMood === 'cool') {
+        const drop = clamp(moodElapsed * 2.1, 0, 1);
+        const ease = 1 - (1 - drop) * (1 - drop);
+        const shY = -125 * (1 - ease);
+        ctx.fillStyle = '#080a0e'; ctx.fillRect(18, 74 + shY, 204, 14);
+        ctx.fillStyle = '#12161c'; ctx.fillRect(26, 88 + shY, 188, 36); ctx.fillRect(38, 124 + shY, 164, 18);
+        ctx.fillStyle = '#080a0e'; ctx.fillRect(54, 142 + shY, 132, 12); ctx.fillRect(18, 88 + shY, 10, 36); ctx.fillRect(212, 88 + shY, 10, 36);
+        const sweep = (tSec * 0.9) % 2.2;
+        const gx = sweep < 1.0 ? (30 + sweep * 165) : 64;
+        ctx.fillStyle = '#f5faff';
+        for (let k = 0; k < 4; k++) {
+          const lx = gx - k * 10, ly = 86 + shY + k * 12;
+          if (lx >= 34 && lx <= 190) {
+            ctx.fillRect(lx, ly, 12, 10);
+            if (lx + 22 <= 194) ctx.fillRect(lx + 22, ly, 6, 10);
+          }
+        }
+      }
+
+      if (effMood === 'sleep') {
+        const zY = 126 - ((tSec * 22) % 52), zX = 114 + Math.sin(tSec * 2.5) * 14;
+        ctx.fillStyle = 'rgb(150, 175, 210)'; ctx.font = '700 24px system-ui, sans-serif'; ctx.textAlign = 'center';
         ctx.fillText(isRight ? 'Z' : 'z', zX, zY);
       }
 
-      ctx.beginPath();
-      ctx.arc(CX, CY, R, 0, Math.PI * 2);
-      ctx.lineWidth = 10;
-      ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-      ctx.stroke();
+      ctx.beginPath(); ctx.arc(CX, CY, R, 0, Math.PI * 2); ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.stroke();
       ctx.restore();
     }
 
-    let lastTime = performance.now();
-    let fpsCounter = 0, fpsTimer = performance.now(), shownFps = 60;
+    // =========================================================================
+    // MAIN 60 FPS NATURAL EYE PHYSICS + EUREKA CHOREOGRAPHY LOOP
+    // =========================================================================
+    let lastTime = performance.now(), fpsCounter = 0, fpsTimer = performance.now(), shownFps = 60;
 
     function tick(now) {
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
       const tSec = now / 1000;
 
+      sampleAudioLevel(dt);
+
       if (shockTimer > 0) {
         shockTimer -= dt;
-        if (shockTimer <= 1.45 && shockTimer > 0 && currentMood !== 'angry') {
-          currentMood = 'angry';
-        }
-        if (shockTimer <= 0) {
-          shockTimer = 0;
-          setMood(prevMoodBeforeShock);
-        }
+        if (shockTimer <= 1.45 && shockTimer > 0 && currentMood !== 'angry') currentMood = 'angry';
+        if (shockTimer <= 0) { shockTimer = 0; setMood(prevMoodBeforeShock, false); }
       }
 
-      if (autoMood && shockTimer <= 0 && now >= nextAutoMoodAt) {
+      if (autoMood && shockTimer <= 0 && currentMood !== 'eureka' && now >= nextAutoMoodAt) {
         autoMoodIdx = (autoMoodIdx + 1) % AUTO_SHOW_MOODS.length;
-        setMood(AUTO_SHOW_MOODS[autoMoodIdx]);
+        setMood(AUTO_SHOW_MOODS[autoMoodIdx], false);
         nextAutoMoodAt = now + 5500 + Math.random() * 3500;
       }
 
-      if (currentMood === 'fire') stepFire(now);
-      if (currentMood === 'equalizer') stepEqualizer(dt, tSec);
+      // Synchronized 22s "Agora eu Entendi!" Show
+      let effMood = currentMood, overrideGaze = false, ovX = 0, ovY = 0, flashTarget = 0;
+      if (currentMood === 'eureka') {
+        eurekaTime += dt;
+        if (eurekaTime < 2.2) {
+          effMood = 'shocked'; overrideGaze = true; ovX = 0; ovY = -0.18;
+          flashTarget = eurekaTime < 0.7 ? (1 - eurekaTime / 0.7) : 0;
+          subtitleBar.textContent = '💡 "AAAH! Agora eu entendi!"';
+        } else if (eurekaTime < 4.2) {
+          effMood = 'happy'; overrideGaze = true;
+          subtitleBar.textContent = '😄 "Agora eu saquei!"';
+        } else if (eurekaTime < 7.0) {
+          effMood = 'normal'; overrideGaze = true;
+          if (eurekaTime < 5.0) { ovX = -0.78; ovY = -0.25; }
+          else if (eurekaTime < 5.9) { ovX = 0.78; ovY = -0.20; }
+          else { ovX = 0; ovY = -0.45; }
+          subtitleBar.textContent = '🧩 "Agora todas as peças se encaixaram!"';
+        } else if (eurekaTime < 9.2) {
+          effMood = 'cool'; overrideGaze = true;
+          subtitleBar.textContent = '😎 "Eu estou entendendo tudo agora!"';
+        } else if (eurekaTime < 11.4) {
+          effMood = 'shocked'; overrideGaze = true; ovX = Math.sin((eurekaTime - 9.2) * 5.2) * 0.85;
+          subtitleBar.textContent = '👀 "Eu vou ficar de olhos abertos!"';
+        } else if (eurekaTime < 13.6) {
+          effMood = 'suspicious'; overrideGaze = true; ovX = -0.45; ovY = 0.08;
+          subtitleBar.textContent = '🕵️ "Outro caso encerrado..."';
+        } else if (eurekaTime < 15.1) {
+          effMood = 'wink'; overrideGaze = true; ovX = 0.35; ovY = -0.10;
+          subtitleBar.textContent = '😏 "...meu caro Watson!"';
+        } else if (eurekaTime < 17.1) {
+          effMood = 'sleep'; overrideGaze = true; ovY = 0.25;
+          subtitleBar.textContent = '😴 "Eu estava cego..."';
+        } else if (eurekaTime < 19.3) {
+          effMood = 'shocked'; overrideGaze = true; ovY = -0.12;
+          const ft = eurekaTime - 17.1;
+          flashTarget = ft < 0.85 ? (1 - ft / 0.85) : 0;
+          subtitleBar.textContent = '✨ "...mas agora eu estou enxergando!"';
+        } else if (eurekaTime < 22.4) {
+          effMood = 'fire'; overrideGaze = true;
+          subtitleBar.textContent = '🔥 "Agora tudo vai mudar!"';
+        } else {
+          setMood('normal', false);
+          effMood = 'normal';
+        }
+      }
 
-      const preset = MOOD_PRESETS[currentMood];
+      if (effMood !== prevRenderMood) { prevRenderMood = effMood; moodElapsed = 0; }
+      else moodElapsed += dt;
+      eurekaFlash = lerp(eurekaFlash, flashTarget, Math.min(1, dt * 18));
 
-      if (!trackCb.checked || !state.pointerActive) {
+      // Spontaneous Personality Micro-Expressions in Normal mode
+      if (currentMood === 'normal' && (!trackCb.checked || !state.pointerActive) && shockTimer <= 0) {
+        if (state.microExpr === 0 && liveAudioLevel < 0.08 && now >= state.nextMicroExprAt) {
+          state.microExpr = 1 + ((Math.random() * 4) | 0);
+          state.microExprTimer = state.microExpr === 4 ? 0.58 : (state.microExpr === 1 ? 1.15 : 1.55);
+          state.nextMicroExprAt = now + 7000 + Math.random() * 7000;
+        } else if (state.microExpr > 0) {
+          state.microExprTimer -= dt;
+          if (state.microExprTimer <= 0) state.microExpr = 0;
+        }
+      } else {
+        state.microExpr = 0;
+      }
+      if (state.microExpr === 4) effMood = 'wink';
+      renderMood = effMood;
+
+      if (effMood === 'fire') stepFire(now);
+      if (effMood === 'equalizer') stepEqualizer(dt, tSec);
+      if (effMood === 'matrix') stepMatrix(now);
+
+      const preset = MOOD_PRESETS[effMood];
+      const canBlink = canBlinkIn(effMood);
+
+      if (overrideGaze) {
+        state.targetX = ovX; state.targetY = ovY;
+      } else if (state.microExpr === 1) {
+        const u = 1 - clamp(state.microExprTimer / 1.15, 0, 1);
+        state.targetX = (u - 0.5) * 1.45; state.targetY = -0.68 - Math.sin(u * Math.PI) * 0.25;
+      } else if (state.microExpr === 2) {
+        state.targetX = 0.65; state.targetY = 0.08;
+      } else if (state.microExpr === 3) {
+        state.targetX = 0; state.targetY = 0.05;
+      } else if (!trackCb.checked || !state.pointerActive) {
         if (now >= state.nextSaccadeAt) {
-          if (Math.random() < 0.28) {
-            state.targetX = 0; state.targetY = 0;
-          } else {
-            state.targetX = (Math.random() - 0.5) * 1.6;
-            state.targetY = (Math.random() - 0.5) * 0.9;
-          }
+          let nx = 0, ny = 0;
+          if (Math.random() >= 0.30) { nx = (Math.random() - 0.5) * 1.65; ny = (Math.random() - 0.5) * 0.95; }
+          if (canBlink && state.blinkPhase === 0 && Math.abs(nx - state.gazeX) > 0.72 && Math.random() < 0.65) triggerBlink(false);
+          state.targetX = nx; state.targetY = ny;
           state.nextSaccadeAt = now + 900 + Math.random() * 2400;
         }
       } else {
-        state.targetX = state.pointerX;
-        state.targetY = state.pointerY;
+        state.targetX = state.pointerX; state.targetY = state.pointerY;
       }
 
-      const stiffness = 135, damping = 18;
+      const stiffness = 148, damping = 18.8;
       state.velX += ((state.targetX - state.gazeX) * stiffness - state.velX * damping) * dt;
       state.velY += ((state.targetY - state.gazeY) * stiffness - state.velY * damping) * dt;
-      state.gazeX += state.velX * dt;
-      state.gazeY += state.velY * dt;
+      state.gazeX = clamp(state.gazeX + state.velX * dt, -1.15, 1.15);
+      state.gazeY = clamp(state.gazeY + state.velY * dt, -1.0, 1.0);
 
-      const k = Math.min(1, dt * 11);
-      state.topL  = lerp(state.topL,  preset.topL,  k);
-      state.topR  = lerp(state.topR,  preset.topR,  k);
-      state.botL  = lerp(state.botL,  preset.botL,  k);
-      state.botR  = lerp(state.botR,  preset.botR,  k);
-      state.tiltL = lerp(state.tiltL, preset.tiltL, k);
-      state.tiltR = lerp(state.tiltR, preset.tiltR, k);
-      state.pupil = lerp(state.pupil, preset.pupil, k);
+      // Eyelid Gaze Tracking + Speech-Reactive Micro-Expressions + Pupil Breathing
+      state.speechEnv = lerp(state.speechEnv, liveAudioLevel, Math.min(1, dt * 16));
+      state.focusConv = lerp(state.focusConv, state.microExpr === 3 ? 10.5 : (liveAudioLevel > 0.08 ? 2.5 + state.speechEnv * 3 : 0), Math.min(1, dt * 8));
+      const pupilBreath = Math.sin(tSec * 1.15) * 1.6 + Math.sin(tSec * 2.65) * 0.7 + state.speechEnv * 3.8 + (state.microExpr === 3 ? -5 : 0);
+
+      const organicLids = !['sleep', 'hypno', 'equalizer', 'matrix', 'loading', 'glitch'].includes(effMood);
+      const gazeTopOff = organicLids ? state.gazeY * 0.14 : 0;
+      const gazeBotOff = organicLids ? -state.gazeY * 0.06 : 0;
+      const spTopOff   = organicLids ? -state.speechEnv * 0.065 : 0;
+      const spBotOff   = organicLids ? state.speechEnv * 0.035 : 0;
+
+      let tTopL = preset.topL + gazeTopOff + spTopOff;
+      let tTopR = preset.topR + gazeTopOff + spTopOff;
+      let tBotL = preset.botL + gazeBotOff + spBotOff;
+      let tBotR = preset.botR + gazeBotOff + spBotOff;
+      let tTiltL = preset.tiltL, tTiltR = preset.tiltR;
+      if (state.microExpr === 2) { tTopL = 0.43; tTopR = 0.36; tBotL = 0.28; tBotR = 0.26; tTiltL = 0.06; tTiltR = -0.03; }
+      else if (state.microExpr === 1) { tTopL = 0.22; tTopR = 0.22; }
+
+      const k = Math.min(1, dt * 12.5);
+      state.topL  = lerp(state.topL,  clamp(tTopL, 0, 0.58), k);
+      state.topR  = lerp(state.topR,  clamp(tTopR, 0, 0.58), k);
+      state.botL  = lerp(state.botL,  clamp(tBotL, 0, 0.50), k);
+      state.botR  = lerp(state.botR,  clamp(tBotR, 0, 0.50), k);
+      state.tiltL = lerp(state.tiltL, tTiltL, k);
+      state.tiltR = lerp(state.tiltR, tTiltR, k);
+      state.pupil = lerp(state.pupil, clamp(preset.pupil + pupilBreath, 14, 60), k);
       state.r     = lerp(state.r, preset.tint[0], k);
       state.g     = lerp(state.g, preset.tint[1], k);
       state.b     = lerp(state.b, preset.tint[2], k);
 
-      const canBlink = currentMood !== 'sleep' && currentMood !== 'hypno' && currentMood !== 'equalizer';
       if (state.blinkPhase === 0 && canBlink && now >= state.nextBlinkAt) {
         triggerBlink(true);
         state.nextBlinkAt = now + 2200 + Math.random() * 3800;
@@ -910,37 +1348,28 @@
       } else if (state.blinkPhase === 2) {
         state.blink -= dt * 7.8;
         if (state.blink <= 0.0) {
-          state.blink = 0.0;
-          state.blinkPhase = 0;
-          if (state.doubleBlinkPending) {
-            state.doubleBlinkPending = false;
-            setTimeout(() => triggerBlink(false), 115);
-          }
+          state.blink = 0.0; state.blinkPhase = 0;
+          if (state.doubleBlinkPending) { state.doubleBlinkPending = false; setTimeout(() => triggerBlink(false), 115); }
         }
       } else if (!canBlink) {
         state.blink = lerp(state.blink, 0, k);
       }
 
-      const microX = Math.sin(tSec * 1.3) * 0.025;
-      const microY = Math.cos(tSec * 1.7) * 0.020;
+      const microX = Math.sin(tSec * 1.3) * 0.025, microY = Math.cos(tSec * 1.7) * 0.020;
       const savedX = state.gazeX, savedY = state.gazeY;
-      state.gazeX += microX;
-      state.gazeY += microY;
-      drawSingleEye(ctxL, false, tSec);
-      drawSingleEye(ctxR, true, tSec);
-      state.gazeX = savedX;
-      state.gazeY = savedY;
+      state.gazeX += microX; state.gazeY += microY;
+      drawSingleEye(ctxL, false, tSec, effMood);
+      drawSingleEye(ctxR, true, tSec, effMood);
+      state.gazeX = savedX; state.gazeY = savedY;
 
       fpsCounter++;
       if (now - fpsTimer >= 600) {
         shownFps = Math.round(fpsCounter * 1000 / (now - fpsTimer));
-        fpsCounter = 0;
-        fpsTimer = now;
+        fpsCounter = 0; fpsTimer = now;
         statusBadge.textContent = shockTimer > 0
           ? `⚡ Antena! • ${shownFps} FPS`
           : `${MOOD_PRESETS[currentMood].label} • ${shownFps} FPS`;
       }
-
       requestAnimationFrame(tick);
     }
 
